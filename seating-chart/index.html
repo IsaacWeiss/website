@@ -13,17 +13,15 @@
 
       <section id="main-mode" class="mode-panel" aria-label="Main chart controls">
         <div class="section-block library-block">
-          <button id="chart-library-button" class="wide-button library-button" type="button">Chart Library…</button>
+          <button id="chart-library-button" class="wide-button library-button" type="button">Chart library…</button>
           <div class="button-grid library-file-buttons">
-            <button id="import-button" type="button">Import backup</button>
-            <button id="export-button" type="button">Export backup</button>
-            <button id="import-bgreco-url-button" type="button">Import URL…</button>
-            <button id="export-bgreco-button" type="button">Export bgreco TXT</button>
-            <button id="copy-share-link-button" type="button">Share link…</button>
-            <button id="sync-button" type="button">Sync devices…</button>
+            <button id="import-button" type="button">Load data file…</button>
+            <button id="export-button" type="button">Save data file…</button>
+            <button id="import-bgreco-url-button" type="button">Load bgreco URL…</button>
+            <button id="copy-share-link-button" type="button">Create share link…</button>
+            <button id="sync-button" type="button">Sync across devices…</button>
           </div>
-          <input id="import-file-input" type="file" accept=".json,.txt,application/json,text/plain" hidden>
-          <p class="hint">Changes save automatically in this browser.</p>
+          <input id="import-file-input" type="file" accept=".txt,text/plain" hidden>
         </div>
 
 
@@ -37,7 +35,7 @@
           </div>
           <div id="row-controls" class="row-controls"></div>
           <div class="button-row">
-            <button id="add-row-button" type="button">Add Row</button>
+            <button id="add-row-button" type="button">Add row</button>
           </div>
           <p class="hint green-hint">Click chairs to hide/show them.</p>
           <div class="controls-list">
@@ -104,7 +102,6 @@
         <p class="mode-instructions">
           Use <code>%</code> inside a label for a line break. Leave a line blank to keep a visible chair blank. Clear the whole list to bring back seat numbers for this row.
         </p>
-        <label class="field-label" for="label-textarea">Row labels</label>
         <textarea id="label-textarea" rows="18" spellcheck="false"></textarea>
         <div class="stepper-row label-size-row">
           <span>Label size</span>
@@ -121,73 +118,32 @@
       <section id="color-mode" class="mode-panel" aria-label="Edit chair colors" hidden>
         <h2>Edit chair colors</h2>
         <p class="mode-instructions">
-          Choose a color, then left-click chairs to paint the selected parts. Right-click a chair to set its interior fill.
+          Choose a color, then left-click chairs to paint them. Right-click a chair to set its interior fill.
         </p>
         <div id="color-palette" class="color-palette" aria-label="Preset colors"></div>
-        <label class="field-label" for="custom-color">Custom color</label>
         <div class="custom-color-row">
-          <input id="custom-color" type="color" value="#000000">
           <output id="custom-color-value">#000000</output>
         </div>
         <label class="check-row">
           <input id="paint-outline" type="checkbox" checked>
-          <span>Change chair outline</span>
+          <span>Color chairs</span>
         </label>
         <label class="check-row">
           <input id="paint-label" type="checkbox" checked>
-          <span>Change label</span>
+          <span>Color chair labels</span>
         </label>
-        <div class="color-preview" aria-label="Selected color preview">
-          <span id="color-preview-swatch"></span>
-          <span>Selected color</span>
-        </div>
-        <button id="reset-colors-button" class="danger-quiet wide-button" type="button">Reset all chair colors…</button>
         <p class="hint">Colors stay attached to physical chair slots. Labels shift across visible chairs when chairs are hidden or shown.</p>
-        <button id="color-done-button" class="primary wide-button" type="button">Done</button>
+        <div class="button-grid color-actions">
+          <button id="reset-colors-button" class="danger-quiet" type="button">Reset colors…</button>
+          <button id="color-done-button" class="primary" type="button">Done</button>
+        </div>
       </section>
-      <section id="url-mode" class="mode-panel" aria-label="Import bgreco chart URL" hidden>
-        <button class="back-link" id="url-cancel-button" type="button">← Back</button>
-        <h2>Import bgreco URL</h2>
-        <p class="mode-instructions">
-          Paste a bgreco.net chart URL. The chart is fetched from bgreco.net and added to your library as a new chart.
-        </p>
-        <label class="field-label" for="bgreco-url-input">Chart URL</label>
-        <input id="bgreco-url-input" type="url" autocomplete="off" spellcheck="false"
-               placeholder="https://www.bgreco.net/band/…">
-        <p id="url-import-error" class="inline-error" role="alert" hidden></p>
-        <button id="url-import-button" class="primary wide-button" type="button">Import chart</button>
-      </section>
+
       <footer class="credit">
         <p><strong>bgreco-style Band/Orchestra Seating Chart</strong></p>
         <p>Design after Brad Greco’s <a href="https://www.bgreco.net/band">Band/Orchestra Seating Chart</a>; re-implemented by Isaac Weiss with Meta Muse Spark 1.3. Not affiliated with or endorsed by bgreco.net.</p>
       </footer>
-      <section id="sync-mode" class="mode-panel" aria-label="Sync across devices" hidden>
-        <button class="back-link" id="sync-cancel-button" type="button">← Back</button>
-        <h2>Sync across devices</h2>
-        <p class="mode-instructions">
-          Sync stores an <strong>encrypted</strong> copy of your whole chart library on this website’s server.
-          Your sync code is the key: it never leaves your devices except when you type it on another one,
-          and the server cannot read your charts. Anyone with the code can read and change the library, so keep it private.
-        </p>
-        <p id="sync-status" class="mode-instructions" role="status"></p>
-        <label class="field-label" for="sync-code-input">Sync code</label>
-        <textarea id="sync-code-input" rows="3" spellcheck="false" autocomplete="off"
-          placeholder="Paste a sync code from another device, or create a new one below"></textarea>
-        <p id="sync-error" class="inline-error" role="alert" hidden></p>
-        <div class="button-grid">
-          <button id="sync-create-button" type="button">Create new sync code</button>
-          <button id="sync-use-button" type="button">Use this code</button>
-        </div>
-        <div class="button-grid">
-          <button id="sync-now-button" type="button">Sync now</button>
-          <button id="sync-copy-button" type="button">Copy code</button>
-        </div>
-        <div class="button-grid">
-          <button id="sync-off-button" type="button">Turn off on this device</button>
-          <button id="sync-delete-button" class="danger-quiet" type="button">Delete cloud copy…</button>
-        </div>
-        <p class="hint">Sync needs the hosted web version with its Netlify function deployed. Charts still save locally on every device, synced or not.</p>
-      </section>
+
     </aside>
 
     <main class="main">
@@ -199,6 +155,9 @@
           <button id="redo-button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
           </button>
+          <button id="discard-button" type="button">Revert changes…</button>
+          <button id="save-button" type="button">Save changes…</button>
+          <span id="save-status" role="status"></span>
         </div>
         <div id="mode-banner" class="mode-banner" role="status" aria-live="polite"></div>
       </header>
@@ -217,7 +176,7 @@
 
       <section id="notes-card" class="notes-card">
         <label for="chart-notes">Notes <span>(to appear below printed chart)</span></label>
-        <textarea id="chart-notes" rows="2" placeholder="Rehearsal notes, stand-partner reminders, room setup…"></textarea>
+        <textarea id="chart-notes" rows="4" placeholder="Rehearsal notes, stand-partner reminders, room setup…"></textarea>
         <div id="printed-notes" class="printed-notes" aria-hidden="true"></div>
       </section>
     </main>
@@ -226,7 +185,7 @@
 
   <dialog id="library-dialog" class="library-dialog" aria-labelledby="library-dialog-title">
     <div class="library-dialog-header">
-      <h2 id="library-dialog-title">Chart Library</h2>
+      <h2 id="library-dialog-title">Chart library</h2>
       <span id="chart-library-count"></span>
       <button id="library-close-button" class="dialog-close" type="button" aria-label="Close library">×</button>
     </div>
@@ -234,20 +193,22 @@
     <div class="library-dialog-actions">
       <button id="new-chart-button" type="button">New</button>
       <button id="duplicate-chart-button" type="button">Duplicate</button>
-      <button id="delete-chart-button" class="danger-quiet" type="button">Delete</button>
+      <button id="delete-chart-button" class="danger-quiet" type="button">Delete…</button>
     </div>
   </dialog>
 
   <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-dialog-title">
-    <h2 id="share-dialog-title">Share link</h2>
-    <p id="share-dialog-note" class="hint"></p>
-    <label class="field-label" for="share-url-input">Link to this chart</label>
-    <input id="share-url-input" type="text" readonly spellcheck="false" autocomplete="off">
-    <div class="library-dialog-actions">
-      <button id="share-copy-button" class="primary" type="button">Copy link</button>
-      <span class="library-dialog-spacer"></span>
-      <button id="share-close-button" type="button">Close</button>
+    <button id="share-close-button" class="dialog-close" type="button" aria-label="Close share link">×</button>
+    <h2 id="share-dialog-title">Create share link</h2>
+    <p class="hint">Anyone with a link can open the chart. Links are snapshots — later edits won’t update them. Generate a new link to share a newer version.</p>
+    <label class="check-row"><input type="radio" name="share-kind" value="long" checked><span>Long link (whole chart inside the link; no server copy)</span></label>
+    <label class="check-row"><input type="radio" name="share-kind" value="short"><span>Short link (encrypted copy on the server; the key is in the link)</span></label>
+    <button id="share-generate" type="button">Generate link</button>
+    <div class="share-link-row" id="share-row" hidden>
+      <input id="share-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Share link">
+      <button id="share-copy" type="button">Copy</button>
     </div>
+    <p id="share-note" class="hint"></p>
   </dialog>
 
   <dialog id="file-dialog" class="confirm-dialog file-dialog" aria-labelledby="file-dialog-title">
@@ -271,6 +232,47 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <dialog id="url-dialog" class="confirm-dialog panel-dialog" aria-label="Load bgreco URL">
+      <section id="url-mode" class="mode-panel" aria-label="Import bgreco chart URL">
+        <button class="dialog-close" id="url-cancel-button" type="button" aria-label="Close">×</button>
+        <h2>Load bgreco URL</h2>
+        <p class="mode-instructions">
+          Paste a bgreco.net chart URL. The chart is fetched from bgreco.net and added to your library as a new chart.
+        </p>
+        <input id="bgreco-url-input" type="url" aria-label="Chart URL" autocomplete="off" spellcheck="false"
+               placeholder="https://www.bgreco.net/band/…">
+        <p id="url-import-error" class="inline-error" role="alert" hidden></p>
+        <button id="url-import-button" class="primary wide-button" type="button">Load chart</button>
+      </section>
+  </dialog>
+  <dialog id="sync-dialog" class="confirm-dialog panel-dialog" aria-label="Sync across devices">
+      <section id="sync-mode" class="mode-panel" aria-label="Sync across devices">
+        <button class="dialog-close" id="sync-cancel-button" type="button" aria-label="Close">×</button>
+        <h2>Sync across devices</h2>
+        <p class="mode-instructions">
+          Sync stores an <strong>encrypted</strong> copy of your whole chart library on this website’s server.
+          Your sync code is the key: it never leaves your devices except when you type it on another one,
+          and the server cannot read your charts. Anyone with the code can read and change the library, so keep it private.
+        </p>
+        <p id="sync-status" class="mode-instructions" role="status"></p>
+        <label class="field-label" for="sync-code-input">Sync code:</label>
+        <textarea id="sync-code-input" rows="3" spellcheck="false" autocomplete="off"
+          placeholder="Paste a sync code from another device, or create a new one below"></textarea>
+        <p id="sync-error" class="inline-error" role="alert" hidden></p>
+        <div class="button-grid">
+          <button id="sync-create-button" type="button">Create new sync code</button>
+          <button id="sync-use-button" type="button">Use this code</button>
+        </div>
+        <div class="button-grid">
+          <button id="sync-now-button" type="button">Sync now</button>
+          <button id="sync-copy-button" type="button">Copy code</button>
+        </div>
+        <div class="button-grid">
+          <button id="sync-off-button" type="button">Turn off on this device</button>
+          <button id="sync-delete-button" class="danger-quiet" type="button">Delete cloud copy…</button>
+        </div>
+      </section>
+  </dialog>
   <script src="core.js"></script>
   <script src="app.js"></script>
 </body>

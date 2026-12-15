@@ -8,8 +8,7 @@
   const VIEWBOX = { width: 1200, height: 760 };
   const DEFAULT_SLOT = Object.freeze({
     hidden: false,
-    outlineColor: '#000000',
-    labelColor: '#000000',
+    color: '#000000',
     fillColor: '#ffffff',
     stand: true
   });
@@ -35,35 +34,34 @@
     };
   }
 
-  function rowIsStraight(rowIndex, rowCount, straightRows) {
-    const straightCount = clampInteger(straightRows, 0, rowCount, 0);
-    return rowIndex >= rowCount - straightCount;
-  }
-
   function geometry(rows, straightRows, flip) {
-    const rowCount = Math.max(1, rows.length);
-    // Anchor the back row at radius 532 and step inward by up to 88 per
-    // row. With only a few rows, the front arc is therefore large
-    // (radius 444 for two rows, 356 for three) instead of always
-    // starting at 200; with many rows the front radius bottoms out at
-    // 200 and the step compresses to fit.
+    // Rows with no chairs take no space and do not count as straight
+    // rows; geometry is computed over the rows that have chairs.
+    const activeIndices = rows
+      .map((row, index) => (clampInteger(row.count, 0, 40, 0) > 0 ? index : -1))
+      .filter((index) => index >= 0);
+    const rowCount = Math.max(1, activeIndices.length);
+    const straightCount = clampInteger(straightRows, 0, rowCount, 0);
+    const activePosition = new Map(activeIndices.map((index, position) => [index, position]));
+
+    // Anchor from the front: the front row sits near the podium and
+    // rows stack backward at up to 88 per row, compressing only when
+    // the back row would pass radius 532. The front radius grows
+    // when an arc row has enough chairs that a smaller radius would
+    // crowd them: adjacent arc chairs keep at least 56 units of arc
+    // between centers (44-unit chairs, so no overlap).
     const backRadius = 532;
     const maxRadiusStep = 88;
-    // All-straight charts anchor from the front instead, so the front
-    // row stays near the podium however few rows there are. Mixed
-    // charts keep back anchoring so straight back rows line up
-    // behind the arcs.
-    const allStraight = straightRows >= rowCount;
-    const frontRadius = allStraight
-      ? 150
-      : rowCount === 1
-        ? backRadius
-        : Math.max(200, backRadius - (rowCount - 1) * maxRadiusStep);
+    let frontRadius = 150;
+    activeIndices.forEach((rowIndex, position) => {
+      if (position >= rowCount - straightCount) return;
+      const count = clampInteger(rows[rowIndex].count, 0, 40, 0);
+      const needed = (56 * Math.max(0, count - 1)) / Math.PI - position * maxRadiusStep;
+      frontRadius = Math.max(frontRadius, needed);
+    });
     const radiusStep = rowCount === 1
       ? 0
-      : allStraight
-        ? Math.min(maxRadiusStep, (backRadius - frontRadius) / (rowCount - 1))
-        : (backRadius - frontRadius) / (rowCount - 1);
+      : Math.min(maxRadiusStep, Math.max(48, (backRadius - frontRadius) / (rowCount - 1)));
     // Straight rows always span the same fixed endpoints, regardless of
     // chair counts in straight or curved rows. A row with fewer chairs
     // gets wider spacing; a row with more chairs gets tighter spacing.
@@ -73,8 +71,9 @@
 
     const result = rows.map((row, rowIndex) => {
       const count = clampInteger(row.count, 0, 40, 0);
-      const straight = rowIsStraight(rowIndex, rowCount, straightRows);
-      const radius = frontRadius + rowIndex * radiusStep;
+      const position = activePosition.get(rowIndex);
+      const straight = position !== undefined && position >= rowCount - straightCount;
+      const radius = frontRadius + (position || 0) * radiusStep;
       const seats = [];
 
       for (let columnIndex = 0; columnIndex < count; columnIndex += 1) {
@@ -242,8 +241,9 @@
 
     layout.rows.forEach(({ seats }) => {
       seats.forEach((seat, index) => {
+        // Stands are independent of chair visibility: a hidden chair can
+        // still carry an individual or shared stand.
         const slot = getSlot(chart, seat.rowIndex, seat.columnIndex);
-        if (slot.hidden) return;
 
         targets.push({
           kind: 'individual',
@@ -251,13 +251,14 @@
           seats: [{ rowIndex: seat.rowIndex, columnIndex: seat.columnIndex }],
           x: seat.standX,
           y: seat.standY,
+          rotation: seat.rotation,
           enabled: Boolean(slot.stand),
           shared: false,
           label: `Individual music stand in front of row ${seat.rowIndex + 1}, chair ${seat.columnIndex + 1}`
         });
 
         const nextSeat = seats[index + 1];
-        if (!nextSeat || getSlot(chart, nextSeat.rowIndex, nextSeat.columnIndex).hidden) return;
+        if (!nextSeat) return;
 
         const key = slotKey(seat.rowIndex, seat.columnIndex);
         let x = (seat.standX + nextSeat.standX) / 2;
@@ -284,6 +285,7 @@
           ],
           x: Number(x.toFixed(2)),
           y: Number(y.toFixed(2)),
+          rotation: Number(((seat.rotation + nextSeat.rotation) / 2).toFixed(2)),
           enabled: sharedStands[key] === true,
           shared: true,
           label: `Shared stand-partner stand between row ${seat.rowIndex + 1}, chairs ${seat.columnIndex + 1} and ${nextSeat.columnIndex + 1}`
@@ -294,6 +296,14 @@
     return targets;
   }
 
+
+  function normalizeNewlines(value) {
+    return String(value || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  }
+  // bgreco scales seat/label size down past seven rows.
+  function rowScale(rowCount) {
+    return Math.min(1, 7 / Math.max(1, rowCount));
+  }
 
   function normalizeHexColor(value, fallback) {
     const color = String(value || '').trim().toLowerCase();
@@ -341,7 +351,7 @@
 
 
   function parseBgrecoText(text) {
-    const source = String(text ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    const source = normalizeNewlines(text ?? '').trim();
     const beginMarker = '-- BEGIN CHART DATA --';
     const endMarker = '-- END CHART DATA --';
     let jsonText = source;
@@ -378,13 +388,12 @@
         if (labels.length === 0) labels = [''];
       }
       const factor = Number(fontSizes[rowIndex]);
-      const rowScale = Math.min(1, 7 / rowCounts.length);
       const baseFontSize = data.letterRows ? 14 : 16;
       return {
         count,
         labels,
         labelSize: Number.isFinite(factor) && factor > 0
-          ? Number(clamp(baseFontSize * factor * rowScale, 8, 32, 15).toFixed(2))
+          ? Number(clamp(baseFontSize * factor * rowScale(rowCounts.length), 8, 32, 15).toFixed(2))
           : 15
       };
     });
@@ -407,8 +416,7 @@
         const individualStand = stands[columnIndex * 2];
         slots[slotKey(rowIndex, columnIndex)] = {
           hidden: chair.enabled === false,
-          outlineColor: colorChairs ? chairColor : '#000000',
-          labelColor: colorLabels ? chairColor : '#000000',
+          color: chairColor,
           fillColor: normalizeHexColor(chair.fillColor, '#ffffff'),
           stand: !individualStand || individualStand.enabled !== false
         };
@@ -421,19 +429,20 @@
 
     const title = String(data.title || 'Imported bgreco chart').slice(0, 500);
     return {
-      name: title,
       title,
-      notes: String(data.notes || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').slice(0, 20000),
+      notes: normalizeNewlines(data.notes).slice(0, 20000),
       rows,
       straightRows: clampInteger(data.straightRows, 0, rows.length, 0),
       showNumbers: data.showNumbers !== false,
       restartNumbers: Boolean(data.restartNumbering),
       rowLetters: Boolean(data.letterRows),
       showStands: Boolean(data.showStands),
+      colorChairs,
+      colorLabels,
       sharedStands,
       flip: Boolean(data.flip),
       // bgreco labels remain horizontal while chair squares follow the arc.
-      seatSize: clampInteger(Number(data.customScale || 1) * Math.min(1, 7 / rowCounts.length) * 100, 50, 200, 100),
+      seatSize: clampInteger(Number(data.customScale || 1) * rowScale(rowCounts.length) * 100, 50, 200, 100),
       podiumEnabled: Boolean(data.showPodium),
       podiumStand: data.showPodiumStand !== false,
       slots
@@ -447,12 +456,9 @@
       const count = clampInteger(row.count, 0, 40, 0);
       return Array.from({ length: count }, (_, columnIndex) => {
         const slot = getSlot(chart, rowIndex, columnIndex);
-        const outline = normalizeHexColor(slot.outlineColor, '#000000');
-        const label = normalizeHexColor(slot.labelColor, '#000000');
+        const chairColor = normalizeHexColor(slot.color, '#000000');
         const fill = normalizeHexColor(slot.fillColor, '#ffffff');
-        const color = outline !== '#000000'
-          ? outline
-          : (label !== '#000000' ? label : false);
+        const color = chairColor !== '#000000' ? chairColor : false;
         if (slot.hidden || color || fill !== '#ffffff') hasChairData = true;
         return {
           enabled: !slot.hidden,
@@ -462,38 +468,40 @@
       });
     });
 
-    const stands = chart.showStands
-      ? rows.map((row, rowIndex) => {
-          const count = clampInteger(row.count, 0, 40, 0);
-          if (count === 0) return [];
-          return Array.from({ length: count * 2 - 1 }, (_, standIndex) => {
-            const columnIndex = Math.floor(standIndex / 2);
-            const enabled = standIndex % 2 === 0
-              ? getSlot(chart, rowIndex, columnIndex).stand !== false
-              : Boolean(chart.sharedStands && chart.sharedStands[slotKey(rowIndex, columnIndex)]);
-            return { enabled };
-          });
-        })
-      : [];
+    // All-default stand choices serialize as an empty array; the
+    // reference app accepts that and defaults individual stands on.
+    let hasStandData = false;
+    const stands = rows.map((row, rowIndex) => {
+      const count = clampInteger(row.count, 0, 40, 0);
+      if (count === 0) return [];
+      return Array.from({ length: count * 2 - 1 }, (_, standIndex) => {
+        const columnIndex = Math.floor(standIndex / 2);
+        const enabled = standIndex % 2 === 0
+          ? getSlot(chart, rowIndex, columnIndex).stand !== false
+          : Boolean(chart.sharedStands && chart.sharedStands[slotKey(rowIndex, columnIndex)]);
+        if (enabled !== (standIndex % 2 === 0)) hasStandData = true;
+        return { enabled };
+      });
+    });
 
     return {
       version: 6,
-      colorChairs: true,
-      colorLabels: true,
-      customScale: clamp(Number(chart.seatSize || 100) / (100 * Math.min(1, 7 / Math.max(1, rows.length))), 0.5, 2, 1),
+      colorChairs: chart.colorChairs !== false,
+      colorLabels: chart.colorLabels !== false,
+      customScale: clamp(Number(chart.seatSize || 100) / (100 * rowScale(rows.length)), 0.5, 2, 1),
       flip: Boolean(chart.flip),
       letterRows: Boolean(chart.rowLetters),
       restartNumbering: Boolean(chart.restartNumbers),
       showNumbers: chart.showNumbers !== false,
       showStands: Boolean(chart.showStands),
       straightRows: clampInteger(chart.straightRows, 0, rows.length, 0),
-      title: String(chart.title || chart.name || ''),
-      notes: String(chart.notes || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n'),
+      title: String(chart.title || ''),
+      notes: normalizeNewlines(chart.notes),
       showPodium: Boolean(chart.podiumEnabled),
       showPodiumStand: chart.podiumStand !== false,
       chairs: hasChairData ? chairs : [],
       rows: rows.map((row) => clampInteger(row.count, 0, 40, 0)),
-      stands,
+      stands: hasStandData ? stands : [],
       labels: rows.map((row) => (
         Array.isArray(row.labels) && row.labels.length
           ? row.labels.map((label) => String(label))
@@ -501,7 +509,7 @@
       )),
       customRowFontSizes: rows.map((row) => (
         Array.isArray(row.labels) && row.labels.length
-          ? Number((clamp(Number(row.labelSize) || 15, 8, 32, 15) / ((chart.rowLetters ? 14 : 16) * Math.min(1, 7 / Math.max(1, rows.length)))).toFixed(4))
+          ? Number((clamp(Number(row.labelSize) || 15, 8, 32, 15) / ((chart.rowLetters ? 14 : 16) * rowScale(rows.length))).toFixed(4))
           : null
       ))
     };
@@ -509,7 +517,7 @@
 
   function chartToBgrecoText(chart) {
     return [
-      'To load this chart, visit https://bgreco.net/band and click the Load Saved Chart button at the top of the page.',
+      'To load this chart, visit https://isaacweiss.netlify.app/seating-chart/ and click the "Load data file…" button at the top of the page.',
       '',
       '-- Do not modify below this line --',
       '-- BEGIN CHART DATA --',
@@ -526,7 +534,6 @@
     clampInteger,
     slotKey,
     getSlot,
-    rowIsStraight,
     geometry,
     parseLabels,
     labelsToText,

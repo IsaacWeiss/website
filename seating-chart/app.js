@@ -10,104 +10,57 @@
     '#00dd00', '#38761d', '#0088ff', '#0000ff', '#dd00dd', '#9900ff'
   ];
 
-  const elements = {
-    mainMode: document.querySelector('#main-mode'),
-    labelMode: document.querySelector('#label-mode'),
-    colorMode: document.querySelector('#color-mode'),
-    urlMode: document.querySelector('#url-mode'),
-    syncMode: document.querySelector('#sync-mode'),
-    chartLibraryButton: document.querySelector('#chart-library-button'),
-    libraryDialog: document.querySelector('#library-dialog'),
-    libraryCloseButton: document.querySelector('#library-close-button'),
-    chartLibrary: document.querySelector('#chart-library'),
-    chartLibraryCount: document.querySelector('#chart-library-count'),
-    newChartButton: document.querySelector('#new-chart-button'),
-    duplicateChartButton: document.querySelector('#duplicate-chart-button'),
-    deleteChartButton: document.querySelector('#delete-chart-button'),
-    chartTitle: document.querySelector('#chart-title'),
-    rowControls: document.querySelector('#row-controls'),
-    addRowButton: document.querySelector('#add-row-button'),
-    straightMinus: document.querySelector('#straight-minus'),
-    straightPlus: document.querySelector('#straight-plus'),
-    straightValue: document.querySelector('#straight-value'),
-    showNumbers: document.querySelector('#show-numbers'),
-    restartNumbers: document.querySelector('#restart-numbers'),
-    rowLetters: document.querySelector('#row-letters'),
-    showStands: document.querySelector('#show-stands'),
-    standsHint: document.querySelector('#stands-hint'),
-    flipChart: document.querySelector('#flip-chart'),
-    seatSizeMinus: document.querySelector('#seat-size-minus'),
-    seatSizePlus: document.querySelector('#seat-size-plus'),
-    seatSizeValue: document.querySelector('#seat-size-value'),
-    editColorsButton: document.querySelector('#edit-colors-button'),
-    undoButton: document.querySelector('#undo-button'),
-    redoButton: document.querySelector('#redo-button'),
-    printButton: document.querySelector('#print-button'),
-    exportButton: document.querySelector('#export-button'),
-    exportBgrecoButton: document.querySelector('#export-bgreco-button'),
-    copyShareLinkButton: document.querySelector('#copy-share-link-button'),
-    syncButton: document.querySelector('#sync-button'),
-    syncCancelButton: document.querySelector('#sync-cancel-button'),
-    syncStatus: document.querySelector('#sync-status'),
-    syncCodeInput: document.querySelector('#sync-code-input'),
-    syncError: document.querySelector('#sync-error'),
-    syncCreateButton: document.querySelector('#sync-create-button'),
-    syncUseButton: document.querySelector('#sync-use-button'),
-    syncNowButton: document.querySelector('#sync-now-button'),
-    syncCopyButton: document.querySelector('#sync-copy-button'),
-    syncOffButton: document.querySelector('#sync-off-button'),
-    syncDeleteButton: document.querySelector('#sync-delete-button'),
-    shareDialog: document.querySelector('#share-dialog'),
-    shareDialogNote: document.querySelector('#share-dialog-note'),
-    shareUrlInput: document.querySelector('#share-url-input'),
-    shareCopyButton: document.querySelector('#share-copy-button'),
-    shareCloseButton: document.querySelector('#share-close-button'),
-    confirmDialog: document.querySelector('#confirm-dialog'),
-    confirmDialogMessage: document.querySelector('#confirm-dialog-message'),
-    confirmCancelButton: document.querySelector('#confirm-cancel-button'),
-    confirmOkButton: document.querySelector('#confirm-ok-button'),
-    fileDialog: document.querySelector('#file-dialog'),
-    fileDialogTitle: document.querySelector('#file-dialog-title'),
-    fileDialogText: document.querySelector('#file-dialog-text'),
-    fileCancelButton: document.querySelector('#file-cancel-button'),
-    fileActionButton: document.querySelector('#file-action-button'),
-    importBgrecoUrlButton: document.querySelector('#import-bgreco-url-button'),
-    importButton: document.querySelector('#import-button'),
-    importFileInput: document.querySelector('#import-file-input'),
-    resetButton: document.querySelector('#reset-button'),
-    labelCancelButton: document.querySelector('#label-cancel-button'),
-    labelModeTitle: document.querySelector('#label-mode-title'),
-    labelTextarea: document.querySelector('#label-textarea'),
-    labelSizeMinus: document.querySelector('#label-size-minus'),
-    labelSizePlus: document.querySelector('#label-size-plus'),
-    labelSizeValue: document.querySelector('#label-size-value'),
-    labelDoneButton: document.querySelector('#label-done-button'),
-    colorDoneButton: document.querySelector('#color-done-button'),
-    colorPalette: document.querySelector('#color-palette'),
-    customColor: document.querySelector('#custom-color'),
-    customColorValue: document.querySelector('#custom-color-value'),
-    paintOutline: document.querySelector('#paint-outline'),
-    paintLabel: document.querySelector('#paint-label'),
-    colorPreviewSwatch: document.querySelector('#color-preview-swatch'),
-    resetColorsButton: document.querySelector('#reset-colors-button'),
-    urlCancelButton: document.querySelector('#url-cancel-button'),
-    bgrecoUrlInput: document.querySelector('#bgreco-url-input'),
-    urlImportError: document.querySelector('#url-import-error'),
-    urlImportButton: document.querySelector('#url-import-button'),
-    modeBanner: document.querySelector('#mode-banner'),
-    printedTitle: document.querySelector('#printed-title'),
-    chartSvg: document.querySelector('#chart-svg'),
-    rowLinesLayer: document.querySelector('#row-lines-layer'),
-    standsLayer: document.querySelector('#stands-layer'),
-    chairsLayer: document.querySelector('#chairs-layer'),
-    podiumLayer: document.querySelector('#podium-layer'),
-    chartNotes: document.querySelector('#chart-notes'),
-    notesCard: document.querySelector('#notes-card'),
-    printedNotes: document.querySelector('#printed-notes'),
-    toast: document.querySelector('#toast')
-  };
+  const elements = Object.fromEntries(Object.entries({
+    mainMode: '#main-mode', labelMode: '#label-mode', colorMode: '#color-mode',
+    chartLibraryButton: '#chart-library-button', saveButton: '#save-button', discardButton: '#discard-button',
+    saveStatus: '#save-status', libraryDialog: '#library-dialog', libraryCloseButton: '#library-close-button',
+    chartLibrary: '#chart-library', chartLibraryCount: '#chart-library-count', newChartButton: '#new-chart-button',
+    duplicateChartButton: '#duplicate-chart-button', deleteChartButton: '#delete-chart-button', chartTitle: '#chart-title',
+    rowControls: '#row-controls', addRowButton: '#add-row-button', straightMinus: '#straight-minus',
+    straightPlus: '#straight-plus', straightValue: '#straight-value', showNumbers: '#show-numbers',
+    restartNumbers: '#restart-numbers', rowLetters: '#row-letters', showStands: '#show-stands',
+    standsHint: '#stands-hint', flipChart: '#flip-chart', seatSizeMinus: '#seat-size-minus',
+    seatSizePlus: '#seat-size-plus', seatSizeValue: '#seat-size-value', editColorsButton: '#edit-colors-button',
+    undoButton: '#undo-button', redoButton: '#redo-button', printButton: '#print-button',
+    exportButton: '#export-button', copyShareLinkButton: '#copy-share-link-button', syncButton: '#sync-button',
+    syncCancelButton: '#sync-cancel-button', urlDialog: '#url-dialog', syncDialog: '#sync-dialog',
+    syncStatus: '#sync-status', syncCodeInput: '#sync-code-input', syncError: '#sync-error',
+    syncCreateButton: '#sync-create-button', syncUseButton: '#sync-use-button', syncNowButton: '#sync-now-button',
+    syncCopyButton: '#sync-copy-button', syncOffButton: '#sync-off-button', syncDeleteButton: '#sync-delete-button',
+    shareDialog: '#share-dialog', shareInput: '#share-input', shareCopy: '#share-copy',
+    shareNote: '#share-note', shareGenerate: '#share-generate', shareRow: '#share-row',
+    shareCloseButton: '#share-close-button', confirmDialog: '#confirm-dialog', confirmDialogMessage: '#confirm-dialog-message',
+    confirmCancelButton: '#confirm-cancel-button', confirmOkButton: '#confirm-ok-button', fileDialog: '#file-dialog',
+    fileDialogTitle: '#file-dialog-title', fileDialogText: '#file-dialog-text', fileCancelButton: '#file-cancel-button',
+    fileActionButton: '#file-action-button', importBgrecoUrlButton: '#import-bgreco-url-button', importButton: '#import-button',
+    importFileInput: '#import-file-input', resetButton: '#reset-button', labelCancelButton: '#label-cancel-button',
+    labelModeTitle: '#label-mode-title', labelTextarea: '#label-textarea', labelSizeMinus: '#label-size-minus',
+    labelSizePlus: '#label-size-plus', labelSizeValue: '#label-size-value', labelDoneButton: '#label-done-button',
+    colorDoneButton: '#color-done-button', colorPalette: '#color-palette', customColorValue: '#custom-color-value',
+    paintOutline: '#paint-outline', paintLabel: '#paint-label', resetColorsButton: '#reset-colors-button',
+    urlCancelButton: '#url-cancel-button', bgrecoUrlInput: '#bgreco-url-input', urlImportError: '#url-import-error',
+    urlImportButton: '#url-import-button', modeBanner: '#mode-banner', printedTitle: '#printed-title',
+    chartSvg: '#chart-svg', rowLinesLayer: '#row-lines-layer', standsLayer: '#stands-layer',
+    chairsLayer: '#chairs-layer', podiumLayer: '#podium-layer', chartNotes: '#chart-notes',
+    notesCard: '#notes-card', printedNotes: '#printed-notes', toast: '#toast',
+  }).map(([name, selector]) => [name, document.querySelector(selector)]));
+
+  function openDialog(dialog) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+  function closeDialog(dialog) {
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+    else dialog.removeAttribute('open');
+  }
+  function closeOnBackdrop(dialog, close) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) close();
+    });
+  }
 
   let state = loadState();
+  let savedCharts = new Map(state.charts.map((chart) => [chart.id, JSON.stringify(chart)]));
   let mode = 'main';
   let printMode = false;
   let editingRowIndex = null;
@@ -133,8 +86,7 @@
     elements.confirmOkButton.classList.toggle('danger-quiet', Boolean(options.danger));
     return new Promise((resolve) => {
       confirmResolver = resolve;
-      if (typeof elements.confirmDialog.showModal === 'function') elements.confirmDialog.showModal();
-      else elements.confirmDialog.setAttribute('open', '');
+      openDialog(elements.confirmDialog);
       elements.confirmCancelButton.focus();
     });
   }
@@ -142,11 +94,7 @@
     if (!confirmResolver) return;
     const resolve = confirmResolver;
     confirmResolver = null;
-    if (typeof elements.confirmDialog.close === 'function' && elements.confirmDialog.open) {
-      elements.confirmDialog.close();
-    } else {
-      elements.confirmDialog.removeAttribute('open');
-    }
+    closeDialog(elements.confirmDialog);
     resolve(value);
     const next = confirmQueue.shift();
     if (next) confirmAction(next.message, next.options).then(next.resolve);
@@ -157,29 +105,22 @@
     event.preventDefault();
     settleConfirm(false);
   });
-  elements.confirmDialog.addEventListener('click', (event) => {
-    if (event.target === elements.confirmDialog) settleConfirm(false);
-  });
+  closeOnBackdrop(elements.confirmDialog, () => settleConfirm(false));
 
   // Load/save interstitials explain the file round-trip before the
   // download or file picker happens.
   let fileDialogAction = null;
   function showFileDialog({ title, text, actionLabel, action }) {
     elements.fileDialogTitle.textContent = title;
-    elements.fileDialogText.textContent = text;
+    elements.fileDialogText.replaceChildren(...(Array.isArray(text) ? text : [text]));
     elements.fileActionButton.textContent = actionLabel;
     fileDialogAction = action;
-    if (typeof elements.fileDialog.showModal === 'function') elements.fileDialog.showModal();
-    else elements.fileDialog.setAttribute('open', '');
+    openDialog(elements.fileDialog);
     elements.fileActionButton.focus();
   }
   function closeFileDialog() {
     fileDialogAction = null;
-    if (typeof elements.fileDialog.close === 'function' && elements.fileDialog.open) {
-      elements.fileDialog.close();
-    } else {
-      elements.fileDialog.removeAttribute('open');
-    }
+    closeDialog(elements.fileDialog);
   }
   elements.fileCancelButton.addEventListener('click', closeFileDialog);
   elements.fileActionButton.addEventListener('click', () => {
@@ -191,9 +132,7 @@
     event.preventDefault();
     closeFileDialog();
   });
-  elements.fileDialog.addEventListener('click', (event) => {
-    if (event.target === elements.fileDialog) closeFileDialog();
-  });
+  closeOnBackdrop(elements.fileDialog, closeFileDialog);
   let textEditSnapshot = null;
 
   function makeId(prefix = 'id') {
@@ -203,19 +142,16 @@
     return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
-  function blankRows() {
-    return Array.from({ length: 4 }, () => ({ count: 0, labels: [], labelSize: 15 }));
+  function rowsFromCounts(counts) {
+    return counts.map((count) => ({ count, labels: [], labelSize: 15 }));
   }
+  function blankRows() { return rowsFromCounts([0, 0, 0, 0]); }
+  function defaultRows() { return rowsFromCounts([8, 12, 16, 20, 12]); }
 
-  function defaultRows() {
-    return [8, 12, 16, 20, 12].map((count) => ({ count, labels: [], labelSize: 15 }));
-  }
-
-  function createChart(name) {
+  function createChart(title) {
     const chart = {
       id: makeId('chart'),
-      name,
-      title: name,
+      title,
       notes: '',
       rows: defaultRows(),
       straightRows: 1,
@@ -223,13 +159,14 @@
       restartNumbers: false,
       rowLetters: false,
       showStands: false,
+      colorChairs: true,
+      colorLabels: true,
       sharedStands: {},
       flip: false,
       seatSize: 100,
       podiumEnabled: false,
       podiumStand: true,
-      slots: {},
-      updatedAt: new Date().toISOString()
+      slots: {}
     };
 
     return chart;
@@ -237,7 +174,7 @@
 
   function defaultState() {
     const chart = createChart('New Band/Orchestra Chart');
-    return { version: 2, activeChartId: chart.id, charts: [chart] };
+    return { activeChartId: chart.id, charts: [chart] };
   }
 
   function validColor(value, fallback) {
@@ -261,19 +198,16 @@
         if (!/^\d+:\d+$/.test(key) || slotRow >= 16 || slotColumn >= 40 || !slot || typeof slot !== 'object') return;
         slots[key] = {
           hidden: Boolean(slot.hidden),
-          outlineColor: validColor(slot.outlineColor, Core.DEFAULT_SLOT.outlineColor),
-          labelColor: validColor(slot.labelColor, Core.DEFAULT_SLOT.labelColor),
+          color: validColor(slot.color, Core.DEFAULT_SLOT.color),
           fillColor: validColor(slot.fillColor, Core.DEFAULT_SLOT.fillColor),
           stand: slot.stand !== false
         };
       });
     }
 
-    const name = String(candidate.name || candidate.title || 'Untitled chart').slice(0, 500);
     return {
       id: String(candidate.id || makeId('chart')),
-      name,
-      title: String(candidate.title || name).slice(0, 500),
+      title: String(candidate.title || '').slice(0, 500),
       notes: String(candidate.notes || '').slice(0, 20000),
       rows,
       straightRows: Core.clampInteger(candidate.straightRows, 0, rows.length, 0),
@@ -281,6 +215,8 @@
       restartNumbers: Boolean(candidate.restartNumbers),
       rowLetters: Boolean(candidate.rowLetters),
       showStands: Boolean(candidate.showStands),
+      colorChairs: candidate.colorChairs !== false,
+      colorLabels: candidate.colorLabels !== false,
       sharedStands: candidate.sharedStands && typeof candidate.sharedStands === 'object'
         ? Object.fromEntries(Object.entries(candidate.sharedStands)
             .filter(([key, value]) => {
@@ -292,24 +228,26 @@
       seatSize: Core.clampInteger(candidate.seatSize, 50, 200, 100),
       podiumEnabled: candidate.podiumEnabled !== false,
       podiumStand: candidate.podiumStand !== false,
-      slots,
-      updatedAt: candidate.updatedAt || new Date().toISOString()
+      slots
     };
   }
 
-  function normalizeState(candidate) {
-    if (!candidate || !Array.isArray(candidate.charts)) return null;
-    const charts = candidate.charts.slice(0, 100).map(normalizeChart).filter(Boolean);
+  // The library is stored as reference-format charts plus which one
+  // is open. There is no app-specific chart format.
+  function stateFromLibraryData(data) {
+    if (!data || !Array.isArray(data.charts) || !data.charts.length) return null;
+    const charts = data.charts.slice(0, 100)
+      .map((chartData) => Core.parseBgrecoText(JSON.stringify(chartData)))
+      .filter(Boolean)
+      .map((chart) => normalizeChart({ ...chart, id: makeId('chart') }));
     if (!charts.length) return null;
-    const seenIds = new Set();
-    charts.forEach((chart) => {
-      if (seenIds.has(chart.id)) chart.id = makeId('chart');
-      seenIds.add(chart.id);
-    });
-    const activeChartId = charts.some((chart) => chart.id === candidate.activeChartId)
-      ? candidate.activeChartId
-      : charts[0].id;
-    return { version: 2, activeChartId, charts };
+    const activeIndex = Math.min(Math.max(0, data.activeIndex || 0), charts.length - 1);
+    return { activeChartId: charts[activeIndex].id, charts };
+  }
+
+  function libraryDataFromCharts(charts, activeChartId) {
+    const activeIndex = Math.max(0, charts.findIndex((chart) => chart.id === activeChartId));
+    return { activeIndex, charts: charts.map((chart) => Core.chartToBgrecoData(chart)) };
   }
 
   function loadState() {
@@ -317,8 +255,9 @@
     try {
       saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
-        const normalized = normalizeState(JSON.parse(saved));
-        if (normalized) return normalized;
+        const parsed = JSON.parse(saved);
+        const fromLibrary = stateFromLibraryData(parsed);
+        if (fromLibrary) return fromLibrary;
         throw new Error('Saved seating-chart data has an invalid shape.');
       }
     } catch (error) {
@@ -337,16 +276,112 @@
     return defaultState();
   }
 
-  function saveState() {
+  // Saving is explicit and per chart: edits live in memory until
+  // Save is pressed, and Save/Revert act on the open chart only.
+  // Other charts keep their own unsaved state in the background.
+  function chartDirty(chart) {
+    return savedCharts.get(chart.id) !== JSON.stringify(chart);
+  }
+
+  function isDirty() {
+    return chartDirty(activeChart());
+  }
+
+  function anyDirty() {
+    return state.charts.some(chartDirty);
+  }
+
+  function updateSaveUi() {
+    const dirty = isDirty();
+    const otherDirty = state.charts.some((chart) => chart.id !== state.activeChartId && chartDirty(chart));
+    elements.saveButton.disabled = !dirty;
+    elements.discardButton.disabled = !dirty;
+    elements.saveStatus.textContent = dirty
+      ? 'Unsaved changes in this chart!'
+      : otherDirty
+        ? 'Unsaved changes in another chart!'
+        : '';
+    elements.saveStatus.classList.toggle('unsaved', dirty || otherDirty);
+  }
+
+  function writeStoredLibrary() {
+    // Stored library = last saved version of each chart, with the
+    // open chart taken from memory when it was just saved. Unsaved
+    // new charts are not stored yet.
+    const charts = state.charts
+      .filter((chart) => savedCharts.has(chart.id))
+      .map((chart) => JSON.parse(savedCharts.get(chart.id)));
+    if (!charts.length) {
+      // No saved charts remain (e.g. the last one was deleted):
+      // clear storage so the deleted chart does not return on reload.
+      window.localStorage.removeItem(STORAGE_KEY);
+      return true;
+    }
+    window.localStorage.setItem(STORAGE_KEY,
+      JSON.stringify(libraryDataFromCharts(charts, state.activeChartId)));
+    return true;
+  }
+
+  function persistState() {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      scheduleSyncPush();
+      savedCharts.set(state.activeChartId, JSON.stringify(activeChart()));
+      writeStoredLibrary();
+      updateSaveUi();
+      if (!anyDirty()) scheduleSyncPush();
       return true;
     } catch (error) {
       console.warn('Could not save seating charts.', error);
-      showToast('This chart could not be saved automatically. Export a backup to keep a copy.');
+      showToast('This chart could not be saved. Save it to a file to keep a copy.');
       return false;
     }
+  }
+
+  // Whole-library writes for data that arrives already committed:
+  // a sync pull.
+  function persistAllState() {
+    savedCharts = new Map(state.charts.map((chart) => [chart.id, JSON.stringify(chart)]));
+    try {
+      writeStoredLibrary();
+    } catch (error) {
+      console.warn('Could not save seating charts.', error);
+    }
+    updateSaveUi();
+  }
+
+  async function saveChanges() {
+    if (!isDirty()) return;
+    const destination = loadSyncConfig() ? ' in this browser and to the sync server' : ' in this browser';
+    if (!(await confirmAction(`Save changes to “${activeChart().title || 'Untitled chart'}”${destination}?`,
+      { confirmLabel: 'Save changes' }))) return;
+    if (persistState()) showToast('Changes saved.');
+  }
+  elements.saveButton.addEventListener('click', saveChanges);
+  elements.discardButton.addEventListener('click', async () => {
+    if (!isDirty()) return;
+    const chart = activeChart();
+    const saved = savedCharts.get(chart.id);
+    const message = saved
+      ? `Revert unsaved changes to “${chart.title}” and go back to the last saved version?`
+      : `Revert “${chart.title}”? It has never been saved, so this removes it.`;
+    if (!(await confirmAction(message, { confirmLabel: 'Revert changes', danger: true }))) return;
+    if (saved) {
+      state.charts = state.charts.map((item) => item.id === chart.id ? JSON.parse(saved) : item);
+    } else {
+      state.charts = state.charts.filter((item) => item.id !== chart.id);
+      if (!state.charts.length) state.charts.push(createChart('New Band/Orchestra Chart'));
+      state.activeChartId = state.charts[0].id;
+    }
+    undoStack = [];
+    redoStack = [];
+    resetMode();
+    render();
+    showToast('Changes reverted.');
+  });
+
+  function resetMode() {
+    mode = 'main';
+    editingRowIndex = null;
+    labelPreviewSize = null;
   }
 
   function activeChart() {
@@ -366,69 +401,45 @@
     pushHistory(undoStack, clone(state), state.activeChartId);
     redoStack = [];
     mutator(activeChart());
-    activeChart().updatedAt = new Date().toISOString();
-    const saved = saveState();
+    updateSaveUi();
     render();
-    if (message && saved) showToast(message);
+    if (message) showToast(message);
   }
 
   function replaceState(nextState, message) {
     pushHistory(undoStack, clone(state), nextState.activeChartId);
     redoStack = [];
     state = nextState;
-    mode = 'main';
-    editingRowIndex = null;
-    labelPreviewSize = null;
-    const saved = saveState();
+    resetMode();
+    updateSaveUi();
     render();
-    if (message && saved) showToast(message);
+    if (message) showToast(message);
   }
 
-  function undo() {
+  function travelHistory(fromStack, toStack, doneMessage) {
     if (mode === 'labels') {
       showToast('Finish or cancel label editing before undoing.');
       return;
     }
-    const entry = undoStack[undoStack.length - 1];
+    const entry = fromStack[fromStack.length - 1];
     if (!entry) return;
     if (entry.chartId !== state.activeChartId) {
-      showToast('Nothing to undo for this chart.');
+      showToast(`Nothing to ${doneMessage === 'Undone.' ? 'undo' : 'redo'} for this chart.`);
       return;
     }
-    undoStack.pop();
-    pushHistory(redoStack, clone(state), entry.state.activeChartId);
+    fromStack.pop();
+    pushHistory(toStack, clone(state), entry.state.activeChartId);
     const previousMode = mode;
     state = entry.state;
     mode = previousMode === 'colors' && state.activeChartId === entry.chartId ? 'colors' : 'main';
     editingRowIndex = null;
     labelPreviewSize = null;
-    const saved = saveState();
+    updateSaveUi();
     render();
-    if (saved) showToast('Undone.');
+    showToast(doneMessage);
   }
-
-  function redo() {
-    if (mode === 'labels') {
-      showToast('Finish or cancel label editing before redoing.');
-      return;
-    }
-    const entry = redoStack[redoStack.length - 1];
-    if (!entry) return;
-    if (entry.chartId !== state.activeChartId) {
-      showToast('Nothing to redo for this chart.');
-      return;
-    }
-    redoStack.pop();
-    pushHistory(undoStack, clone(state), entry.state.activeChartId);
-    const previousMode = mode;
-    state = entry.state;
-    mode = previousMode === 'colors' && state.activeChartId === entry.chartId ? 'colors' : 'main';
-    editingRowIndex = null;
-    labelPreviewSize = null;
-    const saved = saveState();
-    render();
-    if (saved) showToast('Redone.');
-  }
+  function undo() { travelHistory(undoStack, redoStack, 'Undone.'); }
+  function redo() { travelHistory(redoStack, undoStack, 'Redone.'); }
 
   function showToast(message) {
     elements.toast.textContent = message;
@@ -444,12 +455,17 @@
   }
 
   function render() {
+    updateSaveUi();
+    elements.paintOutline.checked = activeChart().colorChairs;
+    elements.paintLabel.checked = activeChart().colorLabels;
     const chart = activeChart();
-    elements.mainMode.hidden = mode !== 'main';
+    elements.mainMode.hidden = mode === 'labels' || mode === 'colors';
     elements.labelMode.hidden = mode !== 'labels';
     elements.colorMode.hidden = mode !== 'colors';
-    elements.urlMode.hidden = mode !== 'url';
-    elements.syncMode.hidden = mode !== 'sync';
+    for (const [dialogMode, dialog] of [['url', elements.urlDialog], ['sync', elements.syncDialog]]) {
+      if (mode === dialogMode && !dialog.open) dialog.showModal();
+      if (mode !== dialogMode && dialog.open) dialog.close();
+    }
     renderMainControls(chart);
     renderHeader(chart);
     renderChart(chart);
@@ -457,7 +473,7 @@
       || undoStack[undoStack.length - 1].chartId !== chart.id;
     elements.redoButton.disabled = !redoStack.length
       || redoStack[redoStack.length - 1].chartId !== chart.id;
-    document.title = `${chart.title || chart.name} · Band/Orchestra Seating Chart`;
+    document.title = `${chart.title || 'Untitled chart'} · Band/Orchestra Seating Chart`;
   }
 
   function renderMainControls(chart) {
@@ -470,7 +486,7 @@
       row.dataset.chartId = item.id;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(item.id === chart.id));
-      row.title = item.name;
+      row.title = item.title || 'Untitled chart';
 
       const icon = document.createElement('span');
       icon.className = 'chart-file-icon';
@@ -481,12 +497,12 @@
       text.className = 'chart-file-text';
       const name = document.createElement('span');
       name.className = 'chart-file-name';
-      name.textContent = item.name;
+      name.textContent = `${item.title || 'Untitled chart'}${chartDirty(item) ? ' •' : ''}`;
       const meta = document.createElement('span');
       meta.className = 'chart-file-meta';
       const visible = Core.visibleChairCount(item);
       meta.textContent =
-        `${item.rows.length} rows · ${visible} chairs · ${formatUpdatedAt(item.updatedAt)}`;
+        `${item.rows.length} rows · ${visible} chairs`;
       text.append(name, meta);
       row.append(icon, text);
       row.addEventListener('click', () => selectChart(item.id));
@@ -581,17 +597,8 @@
     if (mode === 'labels') {
       strong.textContent = `Editing labels for row ${editingRowIndex + 1}. `;
       elements.modeBanner.append(strong, document.createTextNode('Done applies the list to visible chairs in order.'));
-    } else if (mode === 'colors') {
-      strong.textContent = 'Paint mode. ';
-      elements.modeBanner.append(strong, document.createTextNode('Left-click paints outline/label; right-click sets fill.'));
-    } else if (mode === 'url') {
-      strong.textContent = 'Import bgreco URL. ';
-      elements.modeBanner.append(strong, document.createTextNode('Paste a chart URL in the sidebar to add it to the library.'));
-    } else if (mode === 'sync') {
-      strong.textContent = 'Sync across devices. ';
-      elements.modeBanner.append(strong, document.createTextNode('Your library is encrypted with your sync code before it leaves this device.'));
     }
-    elements.modeBanner.hidden = mode === 'main';
+    elements.modeBanner.hidden = mode === 'main' || mode === 'colors';
   }
 
   function svgElement(name, attributes = {}, textContent) {
@@ -599,6 +606,23 @@
     Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
     if (textContent !== undefined) element.textContent = textContent;
     return element;
+  }
+
+  function labelPadding(chart, assignments) {
+    let paddingX = 78;
+    let paddingY = 48;
+    assignments.forEach((assignment, key) => {
+      const displayText = assignment.label || assignment.number || '';
+      if (!displayText || assignment.hidden) return;
+      const row = chart.rows[Number(key.split(':')[0])];
+      if (!row) return;
+      const fontSize = row.labelSize * chart.seatSize / 100 * 4 / 3;
+      const lines = displayText.split('%');
+      const widestLine = Math.max(...lines.map((line) => line.length));
+      paddingX = Math.max(paddingX, Math.min(190, widestLine * fontSize * 0.34 + 28));
+      paddingY = Math.max(paddingY, Math.min(120, lines.length * fontSize * 0.75 + 28));
+    });
+    return { paddingX, paddingY };
   }
 
   function computeViewBox(chart, layout, assignments) {
@@ -610,22 +634,7 @@
       ys.push(...seats.map((seat) => seat.standY));
     }
 
-    let paddingX = 78;
-    let paddingY = 48;
-    if (assignments) {
-      assignments.forEach((assignment, key) => {
-        const displayText = assignment.label || assignment.number || '';
-        if (!displayText || assignment.hidden) return;
-        const rowIndex = Number(key.split(':')[0]);
-        const row = chart.rows[rowIndex];
-        if (!row) return;
-        const fontSize = row.labelSize * chart.seatSize / 100 * 4 / 3;
-        const lines = displayText.split('%');
-        const widestLine = Math.max(...lines.map((line) => line.length));
-        paddingX = Math.max(paddingX, Math.min(190, widestLine * fontSize * 0.34 + 28));
-        paddingY = Math.max(paddingY, Math.min(120, lines.length * fontSize * 0.75 + 28));
-      });
-    }
+    const { paddingX, paddingY } = assignments ? labelPadding(chart, assignments) : { paddingX: 78, paddingY: 48 };
 
     let minX = Math.min(...xs, layout.podium.x - 60) - paddingX;
     let maxX = Math.max(...xs, layout.podium.x + 60) + paddingX;
@@ -674,19 +683,7 @@
     }
     if (!points.length) return computeViewBox(chart, layout, assignments);
 
-    let paddingX = 78;
-    let paddingY = 48;
-    assignments.forEach((assignment, key) => {
-      const displayText = assignment.label || assignment.number || '';
-      if (!displayText || assignment.hidden) return;
-      const row = chart.rows[Number(key.split(':')[0])];
-      if (!row) return;
-      const fontSize = row.labelSize * chart.seatSize / 100 * 4 / 3;
-      const lines = displayText.split('%');
-      const widestLine = Math.max(...lines.map((line) => line.length));
-      paddingX = Math.max(paddingX, Math.min(190, widestLine * fontSize * 0.34 + 28));
-      paddingY = Math.max(paddingY, Math.min(120, lines.length * fontSize * 0.75 + 28));
-    });
+    const { paddingX, paddingY } = labelPadding(chart, assignments);
 
     const minX = Math.min(...points.map((point) => point.x)) - paddingX;
     const maxX = Math.max(...points.map((point) => point.x)) + paddingX;
@@ -779,6 +776,7 @@
     const stands = targets.map((target) => createStandTarget({
       x: target.x,
       y: target.y,
+      rotation: target.rotation,
       enabled: target.enabled,
       shared: target.shared,
       label: target.label,
@@ -809,10 +807,10 @@
     elements.standsLayer.replaceChildren(...stands);
   }
 
-  function createStandTarget({ x, y, enabled, shared = false, label, onToggle }) {
+  function createStandTarget({ x, y, rotation = 0, enabled, shared = false, label, onToggle }) {
     const group = svgElement('g', {
       class: `stand-target${shared ? ' shared' : ''}${enabled ? '' : ' off'}`,
-      transform: `translate(${x} ${y})`,
+      transform: `translate(${x} ${y}) rotate(${rotation})`,
       tabindex: 0,
       role: 'button',
       'aria-label': `${label}. ${enabled ? 'Shown' : 'Hidden'}. Activate to toggle.`
@@ -858,7 +856,7 @@
           height: chairSize,
           rx: 0,
           fill: slot.fillColor,
-          stroke: slot.outlineColor
+          stroke: chart.colorChairs ? slot.color : '#000000'
         }));
 
         if (!slot.hidden && displayText) {
@@ -870,7 +868,7 @@
           const text = svgElement('text', {
             x: 0,
             y: 0,
-            fill: slot.labelColor,
+            fill: chart.colorLabels ? slot.color : '#000000',
             stroke: '#ffffff',
             'stroke-width': Math.max(2.5, fontSize * 0.3),
             'stroke-linejoin': 'round',
@@ -894,7 +892,7 @@
         group.addEventListener('click', () => handleChairClick(seat.rowIndex, seat.columnIndex));
         group.addEventListener('contextmenu', (event) => {
           event.preventDefault();
-          if (mode === 'colors') paintChairFill(seat.rowIndex, seat.columnIndex);
+          if (mode === 'colors') paintChair(seat.rowIndex, seat.columnIndex, 'fillColor');
         });
         group.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -979,22 +977,10 @@
       : 'Chair hidden. Labels and numbers have shifted across visible chairs.');
   }
 
-  function paintChair(rowIndex, columnIndex) {
-    if (!elements.paintOutline.checked && !elements.paintLabel.checked) {
-      showToast('Choose “Change chair outline,” “Change label,” or both before painting.');
-      return;
-    }
+  function paintChair(rowIndex, columnIndex, field = 'color') {
     commit((chart) => {
-      const slot = ensureSlot(chart, rowIndex, columnIndex);
-      if (elements.paintOutline.checked) slot.outlineColor = selectedColor;
-      if (elements.paintLabel.checked) slot.labelColor = selectedColor;
+      ensureSlot(chart, rowIndex, columnIndex)[field] = selectedColor;
     });
-  }
-
-  function paintChairFill(rowIndex, columnIndex) {
-    commit((chart) => {
-      ensureSlot(chart, rowIndex, columnIndex).fillColor = selectedColor;
-    }, 'Chair fill updated.');
   }
 
   function toggleStandTarget(target) {
@@ -1057,20 +1043,14 @@
     commit((mutableChart) => {
       mutableChart.rows.splice(rowIndex, 1);
       mutableChart.straightRows = Math.min(mutableChart.straightRows, mutableChart.rows.length);
-      const nextSlots = {};
-      Object.entries(mutableChart.slots).forEach(([key, slot]) => {
-        const [slotRow, slotColumn] = key.split(':').map(Number);
-        if (slotRow < rowIndex) nextSlots[key] = slot;
-        else if (slotRow > rowIndex) nextSlots[Core.slotKey(slotRow - 1, slotColumn)] = slot;
-      });
-      mutableChart.slots = nextSlots;
-      const nextSharedStands = {};
-      Object.entries(mutableChart.sharedStands || {}).forEach(([key, enabled]) => {
-        const [standRow, standColumn] = key.split(':').map(Number);
-        if (standRow < rowIndex) nextSharedStands[key] = enabled;
-        else if (standRow > rowIndex) nextSharedStands[Core.slotKey(standRow - 1, standColumn)] = enabled;
-      });
-      mutableChart.sharedStands = nextSharedStands;
+      const reindex = (entries) => Object.fromEntries(Object.entries(entries || {})
+        .flatMap(([key, value]) => {
+          const [entryRow, entryColumn] = key.split(':').map(Number);
+          if (entryRow === rowIndex) return [];
+          return [[entryRow < rowIndex ? key : Core.slotKey(entryRow - 1, entryColumn), value]];
+        }));
+      mutableChart.slots = reindex(mutableChart.slots);
+      mutableChart.sharedStands = reindex(mutableChart.sharedStands);
     }, `Row ${rowIndex + 1} removed.`);
   }
 
@@ -1116,11 +1096,11 @@
     }
   }
 
+  let customColorInput = null;
   function setSelectedColor(color) {
     selectedColor = validColor(color, '#000000').toLowerCase();
-    elements.customColor.value = selectedColor;
+    if (customColorInput) customColorInput.value = selectedColor;
     elements.customColorValue.textContent = selectedColor;
-    elements.colorPreviewSwatch.style.background = selectedColor;
     elements.colorPalette.querySelectorAll('.color-swatch').forEach((button) => {
       button.classList.toggle('selected', button.dataset.color === selectedColor);
       button.setAttribute('aria-pressed', String(button.dataset.color === selectedColor));
@@ -1138,7 +1118,15 @@
       button.setAttribute('aria-label', `Select color ${color}`);
       button.addEventListener('click', () => setSelectedColor(color));
       return button;
-    }));
+    }), (() => {
+      customColorInput = document.createElement('input');
+      customColorInput.type = 'color';
+      customColorInput.className = 'color-swatch custom-color-swatch';
+      customColorInput.title = 'Custom color';
+      customColorInput.setAttribute('aria-label', 'Custom color');
+      customColorInput.addEventListener('input', () => setSelectedColor(customColorInput.value));
+      return customColorInput;
+    })());
     setSelectedColor(selectedColor);
   }
 
@@ -1161,25 +1149,11 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function formatUpdatedAt(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    const today = new Date();
-    const sameDay = date.toDateString() === today.toDateString();
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    if (sameDay) return 'today';
-    if (date.toDateString() === yesterday.toDateString()) return 'yesterday';
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-  }
-
   function selectChart(chartId) {
     if (!state.charts.some((item) => item.id === chartId)) return;
     state.activeChartId = chartId;
-    mode = 'main';
-    editingRowIndex = null;
-    labelPreviewSize = null;
-    saveState();
+    resetMode();
+    updateSaveUi();
     render();
   }
 
@@ -1199,28 +1173,21 @@
   });
 
   function closeLibraryDialog() {
-    if (typeof elements.libraryDialog.close === 'function') elements.libraryDialog.close();
-    else elements.libraryDialog.removeAttribute('open');
+    closeDialog(elements.libraryDialog);
   }
 
   elements.chartLibraryButton.addEventListener('click', () => {
     render();
-    if (typeof elements.libraryDialog.showModal === 'function') {
-      elements.libraryDialog.showModal();
-    } else {
-      elements.libraryDialog.setAttribute('open', '');
-    }
+    openDialog(elements.libraryDialog);
     const selected = elements.chartLibrary.querySelector('.chart-file.selected');
     if (selected) selected.focus();
   });
   elements.libraryCloseButton.addEventListener('click', () => closeLibraryDialog());
-  elements.libraryDialog.addEventListener('click', (event) => {
-    if (event.target === elements.libraryDialog) closeLibraryDialog();
-  });
+  closeOnBackdrop(elements.libraryDialog, closeLibraryDialog);
 
   elements.newChartButton.addEventListener('click', () => {
     let suffix = state.charts.length + 1;
-    while (state.charts.some((item) => item.name === `New Band/Orchestra Chart ${suffix}`)) suffix += 1;
+    while (state.charts.some((item) => item.title === `New Band/Orchestra Chart ${suffix}`)) suffix += 1;
     const chart = createChart(`New Band/Orchestra Chart ${suffix}`);
     replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, 'New chart created.');
     if (elements.libraryDialog.open) closeLibraryDialog();
@@ -1231,21 +1198,24 @@
   elements.duplicateChartButton.addEventListener('click', () => {
     const chart = clone(activeChart());
     chart.id = makeId('chart');
-    chart.name = `${chart.name} copy`;
-    chart.title = `${chart.title || chart.name} copy`;
-    chart.updatedAt = new Date().toISOString();
+    chart.title = `${chart.title || 'Untitled chart'} copy`;
     replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, 'Chart duplicated.');
   });
 
   elements.deleteChartButton.addEventListener('click', async () => {
     const chart = activeChart();
-    if (!(await confirmAction(`Delete “${chart.name}”? This can be undone during this session.`, { confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmAction(`Delete “${chart.title}”? This can be undone during this session.`, { confirmLabel: 'Delete', danger: true }))) return;
     const deletedIndex = state.charts.findIndex((item) => item.id === chart.id);
     const charts = state.charts.filter((item) => item.id !== chart.id);
     // Deleting the last chart leaves a fresh default chart in its place.
     if (!charts.length) charts.push(createChart('New Band/Orchestra Chart'));
     const nextChart = charts[Math.min(deletedIndex, charts.length - 1)];
     replaceState({ ...state, activeChartId: nextChart.id, charts }, 'Chart deleted.');
+    if (savedCharts.delete(chart.id)) {
+      try { writeStoredLibrary(); } catch (error) { console.warn('Could not save deletion.', error); }
+      if (!anyDirty()) scheduleSyncPush();
+      updateSaveUi();
+    }
   });
 
   function beginTextEdit() {
@@ -1269,13 +1239,11 @@
   elements.chartTitle.addEventListener('input', () => {
     const chart = activeChart();
     chart.title = elements.chartTitle.value;
-    chart.name = elements.chartTitle.value.trim() || 'Untitled chart';
-    chart.updatedAt = new Date().toISOString();
-    saveState();
+    updateSaveUi();
     renderHeader(chart);
     const selectedRow = elements.chartLibrary.querySelector('.chart-file.selected .chart-file-name');
-    if (selectedRow) selectedRow.textContent = chart.name;
-    document.title = `${chart.name} · Band/Orchestra Seating Chart`;
+    if (selectedRow) selectedRow.textContent = chart.title || 'Untitled chart';
+    document.title = `${chart.title || 'Untitled chart'} · Band/Orchestra Seating Chart`;
   });
 
   elements.chartNotes.addEventListener('focus', beginTextEdit);
@@ -1283,10 +1251,9 @@
   elements.chartNotes.addEventListener('input', () => {
     const chart = activeChart();
     chart.notes = elements.chartNotes.value;
-    chart.updatedAt = new Date().toISOString();
     elements.printedNotes.textContent = chart.notes;
     elements.notesCard.classList.toggle('notes-empty', chart.notes.trim() === '');
-    saveState();
+    updateSaveUi();
   });
 
   elements.addRowButton.addEventListener('click', () => {
@@ -1298,21 +1265,27 @@
   });
 
 
-  elements.straightMinus.addEventListener('click', () => {
-    commit((chart) => { chart.straightRows = Math.max(0, chart.straightRows - 1); });
-  });
-  elements.straightPlus.addEventListener('click', () => {
-    commit((chart) => { chart.straightRows = Math.min(chart.rows.length, chart.straightRows + 1); });
+  const steppers = [
+    [elements.straightMinus, (chart) => { chart.straightRows = Math.max(0, chart.straightRows - 1); }],
+    [elements.straightPlus, (chart) => { chart.straightRows = Math.min(chart.rows.length, chart.straightRows + 1); }],
+    [elements.seatSizeMinus, (chart) => { chart.seatSize = Math.max(50, chart.seatSize - 10); }],
+    [elements.seatSizePlus, (chart) => { chart.seatSize = Math.min(200, chart.seatSize + 10); }]
+  ];
+  steppers.forEach(([button, step]) => {
+    button.addEventListener('click', () => commit(step));
   });
 
-  elements.showNumbers.addEventListener('change', () => {
-    commit((chart) => { chart.showNumbers = elements.showNumbers.checked; });
-  });
-  elements.restartNumbers.addEventListener('change', () => {
-    commit((chart) => { chart.restartNumbers = elements.restartNumbers.checked; });
-  });
-  elements.rowLetters.addEventListener('change', () => {
-    commit((chart) => { chart.rowLetters = elements.rowLetters.checked; });
+  const checkboxes = [
+    [elements.showNumbers, 'showNumbers'],
+    [elements.restartNumbers, 'restartNumbers'],
+    [elements.rowLetters, 'rowLetters'],
+    [elements.paintOutline, 'colorChairs'],
+    [elements.paintLabel, 'colorLabels']
+  ];
+  checkboxes.forEach(([input, field]) => {
+    input.addEventListener('change', () => {
+      commit((chart) => { chart[field] = input.checked; });
+    });
   });
   elements.showStands.addEventListener('change', () => {
     commit((chart) => { chart.showStands = elements.showStands.checked; },
@@ -1324,12 +1297,6 @@
     commit((chart) => { chart.flip = elements.flipChart.checked; },
       elements.flipChart.checked ? 'Chart flipped to the opposite perspective.' : 'Chart returned to conductor perspective.');
   });
-  elements.seatSizeMinus.addEventListener('click', () => {
-    commit((chart) => { chart.seatSize = Math.max(50, chart.seatSize - 10); });
-  });
-  elements.seatSizePlus.addEventListener('click', () => {
-    commit((chart) => { chart.seatSize = Math.min(200, chart.seatSize + 10); });
-  });
 
   elements.editColorsButton.addEventListener('click', () => {
     if (!applyRowCounts({ quiet: true })) return;
@@ -1340,13 +1307,11 @@
     mode = 'main';
     render();
   });
-  elements.customColor.addEventListener('input', () => setSelectedColor(elements.customColor.value));
   elements.resetColorsButton.addEventListener('click', async () => {
     if (!(await confirmAction('Reset every chair outline, label, and fill color? Hidden chairs and stands will stay as they are.', { confirmLabel: 'Reset colors', danger: true }))) return;
     commit((chart) => {
       Object.values(chart.slots).forEach((slot) => {
-        slot.outlineColor = Core.DEFAULT_SLOT.outlineColor;
-        slot.labelColor = Core.DEFAULT_SLOT.labelColor;
+        slot.color = Core.DEFAULT_SLOT.color;
         slot.fillColor = Core.DEFAULT_SLOT.fillColor;
       });
     }, 'Chair colors reset.');
@@ -1354,15 +1319,12 @@
 
   elements.labelCancelButton.addEventListener('click', () => closeLabelEditor(false));
   elements.labelDoneButton.addEventListener('click', () => closeLabelEditor(true));
-  elements.labelSizeMinus.addEventListener('click', () => {
-    labelPreviewSize = Math.max(8, (labelPreviewSize || 15) - 1);
-    elements.labelSizeValue.textContent = String(Number(labelPreviewSize.toFixed(2)));
-    renderChart(activeChart());
-  });
-  elements.labelSizePlus.addEventListener('click', () => {
-    labelPreviewSize = Math.min(32, (labelPreviewSize || 15) + 1);
-    elements.labelSizeValue.textContent = String(Number(labelPreviewSize.toFixed(2)));
-    renderChart(activeChart());
+  [[elements.labelSizeMinus, -1], [elements.labelSizePlus, 1]].forEach(([button, delta]) => {
+    button.addEventListener('click', () => {
+      labelPreviewSize = Math.min(32, Math.max(8, (labelPreviewSize || 15) + delta));
+      elements.labelSizeValue.textContent = String(Number(labelPreviewSize.toFixed(2)));
+      renderChart(activeChart());
+    });
   });
 
   elements.undoButton.addEventListener('click', undo);
@@ -1384,71 +1346,50 @@
     window.print();
   });
 
+
+  function exportDialogText() {
+    const quoted = (label) => `“${label}”`;
+    const link = document.createElement('a');
+    link.href = 'https://www.bgreco.net/band/';
+    link.textContent = 'bgreco.net/band';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    return [
+      'Click ', quoted('Save'),
+      ' to save the chart data file to your computer. When you return to this page later, '
+      + 'you can open the file by clicking the ', quoted('Load data file…'),
+      ' button at the top of the page, or load it on ', link,
+      '. Treat the file as private if it contains student names.'
+    ];
+  }
+
   elements.exportButton.addEventListener('click', () => {
+    const chart = activeChart();
     showFileDialog({
-      title: 'Save backup',
-      text: 'Click Save to save the chart data file to your computer. '
-        + 'When you return to this page later, you can open the file by clicking '
-        + 'the Import backup button at the top of the page. '
-        + 'Treat the file as private if it contains student names.',
+      title: 'Save data file',
+      text: exportDialogText(),
       actionLabel: 'Save',
       action: () => {
         download(
-          `${slugify(activeChart().title)}-seating-chart-backup.json`,
-          JSON.stringify(state, null, 2),
-          'application/json;charset=utf-8'
+          `${slugify(chart.title)}.txt`,
+          Core.chartToBgrecoText(chart),
+          'text/plain;charset=utf-8'
         );
-        showToast('Backup exported. Treat it as private if it contains student names.');
+        showToast('Chart saved to a file.');
       }
     });
   });
 
 
   async function addImportedBgrecoChart(bgrecoChart) {
-    if (!(await confirmAction(`Import “${bgrecoChart.title}” as a new chart in the library?`, { confirmLabel: 'Import' }))) return false;
+    if (!(await confirmAction(`Load “${bgrecoChart.title}” as a new chart in the library?`, { confirmLabel: 'Load' }))) return false;
     const chart = normalizeChart({ ...bgrecoChart, id: makeId('chart') });
-    if (state.charts.some((candidate) => candidate.name === chart.name)) {
-      let suffix = 2;
-      while (state.charts.some((candidate) => candidate.name === `${chart.name} (${suffix})`)) suffix += 1;
-      chart.name = `${chart.name} (${suffix})`;
-    }
     replaceState(
       { ...state, activeChartId: chart.id, charts: [...state.charts, chart] },
       'bgreco chart imported.'
     );
     return true;
   }
-
-  elements.exportBgrecoButton.addEventListener('click', () => {
-    const chart = activeChart();
-    const warnings = [];
-    const hasSeparateColors = chart.rows.some((row, rowIndex) => (
-      Array.from({ length: row.count }, (_, columnIndex) => Core.getSlot(chart, rowIndex, columnIndex))
-        .some((slot) => slot.outlineColor.toLowerCase() !== slot.labelColor.toLowerCase())
-    ));
-    if (hasSeparateColors) warnings.push('separate outline/label colors will be combined');
-    const hasCustomStands = Object.keys(chart.sharedStands || {}).length > 0
-      || Object.values(chart.slots).some((slot) => slot.stand === false);
-    if (!chart.showStands && hasCustomStands) {
-      warnings.push('stand choices are omitted while music stands are hidden');
-    }
-    showFileDialog({
-      title: 'Save bgreco TXT',
-      text: 'Click Save to save the chart data file to your computer. '
-        + 'When you return to this page later, you can open the file by clicking '
-        + 'the Import backup button at the top of the page, or load it on bgreco.net.'
-        + (warnings.length ? ` Note: ${warnings.join('; ')}.` : ''),
-      actionLabel: 'Save',
-      action: () => {
-        download(
-          `${slugify(chart.title)}-bgreco.txt`,
-          Core.chartToBgrecoText(chart),
-          'text/plain;charset=utf-8'
-        );
-        showToast('bgreco TXT exported.');
-      }
-    });
-  });
 
   function bytesToBase64Url(bytes) {
     let binary = '';
@@ -1463,28 +1404,47 @@
     return Uint8Array.from(binary, (character) => character.charCodeAt(0));
   }
 
-  // Share links carry the app's own chart format, not bgreco's, so
-  // separate outline/label colors, hidden-stand choices, name vs title,
-  // and seat scale survive the trip.
+  async function gzipBytes(bytes) {
+    if (typeof CompressionStream !== 'function') return { payload: bytes, compressed: false };
+    const payload = new Uint8Array(await new Response(
+      new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))
+    ).arrayBuffer());
+    return { payload, compressed: true };
+  }
+  async function gunzipBytes(bytes) {
+    return new Uint8Array(await new Response(
+      new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    ).arrayBuffer());
+  }
+  async function encryptPayload(key, plain) {
+    const { payload, compressed } = await gzipBytes(plain);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload));
+    return { version: 1, compressed, iv: bytesToBase64Url(iv), data: bytesToBase64Url(cipher) };
+  }
+  async function decryptPayload(key, payload) {
+    let plain = new Uint8Array(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64UrlToBytes(payload.iv) },
+      key,
+      base64UrlToBytes(payload.data)
+    ));
+    if (payload.compressed) plain = await gunzipBytes(plain);
+    return plain;
+  }
+
+  // Share links carry the reference chart format, same as saved files.
   function sharePayload(chart) {
-    const { id, updatedAt, ...rest } = chart;
-    return JSON.stringify({ app: 'bgreco-style-seating-chart', version: 2, chart: rest });
+    return JSON.stringify(Core.chartToBgrecoData(chart));
   }
   function chartFromShareText(text) {
-    const parsed = JSON.parse(text);
-    if (!parsed || parsed.app !== 'bgreco-style-seating-chart' || !parsed.chart) return null;
-    return normalizeChart({ ...parsed.chart, id: makeId('chart') });
+    const parsed = Core.parseBgrecoText(text);
+    return parsed ? normalizeChart({ ...parsed, id: makeId('chart') }) : null;
   }
 
   async function encodeShareChart(chart) {
     const bytes = new TextEncoder().encode(sharePayload(chart));
-    if (typeof CompressionStream === 'function') {
-      const stream = new Blob([bytes]).stream()
-        .pipeThrough(new CompressionStream('gzip'));
-      const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
-      return `g${bytesToBase64Url(compressed)}`;
-    }
-    return `u${bytesToBase64Url(bytes)}`;
+    const { payload, compressed } = await gzipBytes(bytes);
+    return `${compressed ? 'g' : 'u'}${bytesToBase64Url(payload)}`;
   }
 
   async function decodeShareChart(value) {
@@ -1493,9 +1453,7 @@
       if (typeof DecompressionStream !== 'function') {
         throw new Error('This browser cannot decompress share links.');
       }
-      const stream = new Blob([bytes]).stream()
-        .pipeThrough(new DecompressionStream('gzip'));
-      return new Response(stream).text();
+      return new TextDecoder().decode(await gunzipBytes(bytes));
     }
     if (value.startsWith('u')) return new TextDecoder().decode(bytes);
     throw new Error('Unknown share-link format.');
@@ -1504,26 +1462,11 @@
   async function createShortShareLink(chart) {
     const secret = crypto.getRandomValues(new Uint8Array(16));
     const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt']);
-    const plain = new TextEncoder().encode(sharePayload(chart));
-    let payload = plain;
-    let compressed = false;
-    if (typeof CompressionStream === 'function') {
-      payload = new Uint8Array(await new Response(
-        new Blob([plain]).stream().pipeThrough(new CompressionStream('gzip'))
-      ).arrayBuffer());
-      compressed = true;
-    }
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload));
+    const payload = await encryptPayload(key, new TextEncoder().encode(sharePayload(chart)));
     const response = await fetch('/.netlify/functions/seating-share', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        version: 1,
-        compressed,
-        iv: bytesToBase64Url(iv),
-        data: bytesToBase64Url(cipher)
-      })
+      body: JSON.stringify(payload)
     });
     if (!response.ok) throw new Error(`Share server returned ${response.status}`);
     const { id } = await response.json();
@@ -1531,40 +1474,53 @@
     return `${window.location.href.split('#')[0]}#s=${id}.${bytesToBase64Url(secret)}`;
   }
 
-  elements.copyShareLinkButton.addEventListener('click', async () => {
+  const shareLinks = { long: '', short: '' };
+  function shareKind() {
+    return document.querySelector('input[name="share-kind"]:checked').value;
+  }
+  function showShareLink() {
+    const link = shareLinks[shareKind()];
+    elements.shareInput.value = link;
+    elements.shareRow.hidden = !link;
+    elements.shareGenerate.hidden = Boolean(link);
+  }
+  elements.copyShareLinkButton.addEventListener('click', () => {
+    // Nothing is generated (and no server copy made) until the user
+    // picks a link type and clicks Generate.
+    shareLinks.long = '';
+    shareLinks.short = '';
+    elements.shareGenerate.disabled = false;
+    elements.shareNote.textContent = '';
+    showShareLink();
+    openDialog(elements.shareDialog);
+  });
+  for (const radio of document.querySelectorAll('input[name="share-kind"]')) {
+    radio.addEventListener('change', () => {
+      elements.shareNote.textContent = '';
+      showShareLink();
+    });
+  }
+  elements.shareGenerate.addEventListener('click', async () => {
+    const kind = shareKind();
+    elements.shareGenerate.disabled = true;
+    if (kind === 'short') elements.shareNote.textContent = 'Creating short link…';
     try {
-      let url;
-      let short = true;
-      try {
-        url = await createShortShareLink(activeChart());
-      } catch (shortError) {
-        // Static hosting / desktop app: fall back to carrying the whole
-        // chart in the fragment. Longer, but needs no server.
-        console.warn('Short share link unavailable:', shortError);
-        short = false;
-        const encoded = await encodeShareChart(activeChart());
-        url = `${window.location.href.split('#')[0]}#chart=${encoded}`;
-      }
-      window.history.replaceState(null, '', url);
-      let copied = false;
-      if (navigator.clipboard && window.isSecureContext) {
-        try {
-          await navigator.clipboard.writeText(url);
-          copied = true;
-        } catch { copied = false; }
-      }
-      elements.shareUrlInput.value = url;
-      elements.shareDialogNote.textContent = (copied ? 'Copied to your clipboard. ' : '')
-        + (short
-          ? 'The chart is encrypted on the server; the key is in this link. Anyone with the link can open the chart.'
-          : 'The whole chart travels inside this link; no server copy was made. Anyone with the link can open the chart.');
-      if (typeof elements.shareDialog.showModal === 'function') elements.shareDialog.showModal();
-      else elements.shareDialog.setAttribute('open', '');
-      elements.shareUrlInput.focus();
-      elements.shareUrlInput.select();
+      shareLinks[kind] = kind === 'short'
+        ? await createShortShareLink(activeChart())
+        : `${window.location.href.split('#')[0]}#chart=${await encodeShareChart(activeChart())}`;
+      elements.shareNote.textContent = '';
+      showShareLink();
+      elements.shareInput.focus();
+      elements.shareInput.select();
     } catch (error) {
-      console.error(error);
-      showToast('Could not create a share link in this browser.');
+      elements.shareGenerate.disabled = false;
+      if (kind === 'short') {
+        console.warn('Short share link unavailable:', error);
+        elements.shareNote.textContent = 'Short link unavailable here (needs the hosted web version). The long link works anywhere.';
+      } else {
+        console.error(error);
+        showToast('Could not create a share link in this browser.');
+      }
     }
   });
 
@@ -1577,16 +1533,7 @@
         const payload = await response.json();
         const secret = base64UrlToBytes(shortMatch[2]);
         const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['decrypt']);
-        let plain = new Uint8Array(await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: base64UrlToBytes(payload.iv) },
-          key,
-          base64UrlToBytes(payload.data)
-        ));
-        if (payload.compressed) {
-          plain = new Uint8Array(await new Response(
-            new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))
-          ).arrayBuffer());
-        }
+        const plain = await decryptPayload(key, payload);
         const sharedChart = chartFromShareText(new TextDecoder().decode(plain));
         if (!sharedChart) throw new Error('Share link did not contain a chart.');
         const imported = await addImportedBgrecoChart(sharedChart);
@@ -1612,34 +1559,26 @@
   }
 
   function closeShareDialog() {
-    if (typeof elements.shareDialog.close === 'function' && elements.shareDialog.open) {
-      elements.shareDialog.close();
-    } else {
-      elements.shareDialog.removeAttribute('open');
-    }
+    closeDialog(elements.shareDialog);
   }
   elements.shareCloseButton.addEventListener('click', closeShareDialog);
-  elements.shareDialog.addEventListener('click', (event) => {
-    if (event.target === elements.shareDialog) closeShareDialog();
-  });
-  elements.shareCopyButton.addEventListener('click', async () => {
-    elements.shareUrlInput.focus();
-    elements.shareUrlInput.select();
+  closeOnBackdrop(elements.shareDialog, closeShareDialog);
+  elements.shareCopy.addEventListener('click', async () => {
+    elements.shareInput.focus();
+    elements.shareInput.select();
     try {
-      await navigator.clipboard.writeText(elements.shareUrlInput.value);
-      showToast('Share link copied.');
+      await navigator.clipboard.writeText(elements.shareInput.value);
+      showToast('Link copied.');
     } catch {
-      showToast('Link selected. Copy it with Ctrl+C or ⌘C.');
+      showToast('Copy failed; the link is selected for manual copying.');
     }
   });
 
 
   elements.importButton.addEventListener('click', () => {
     showFileDialog({
-      title: 'Load saved chart',
-      text: 'Select a saved chart from your computer: a backup file saved from '
-        + 'this page, or a bgreco TXT chart. A backup replaces the charts '
-        + 'currently in the app; a bgreco chart is added to your library.',
+      title: 'Load data file',
+      text: 'Select a saved chart from your computer. It will be added to your library.',
       actionLabel: 'Choose file…',
       action: () => elements.importFileInput.click()
     });
@@ -1651,21 +1590,14 @@
     try {
       const text = await file.text();
       const bgrecoChart = Core.parseBgrecoText(text);
-      if (bgrecoChart) {
-        await addImportedBgrecoChart(bgrecoChart);
+      if (!bgrecoChart) {
+        showToast('That file is not a saved seating chart.');
         return;
       }
-
-      const restored = normalizeState(JSON.parse(text));
-      if (!restored) {
-        showToast('That file is not a valid JSON backup or bgreco TXT chart.');
-        return;
-      }
-      if (!(await confirmAction('Import this backup and replace the charts currently in the app?', { confirmLabel: 'Import backup', danger: true }))) return;
-      replaceState(restored, 'Backup imported.');
+      await addImportedBgrecoChart(bgrecoChart);
     } catch (error) {
       console.error(error);
-      showToast('That file could not be read as a JSON backup or bgreco TXT chart.');
+      showToast('That file could not be read as a saved seating chart.');
     }
   });
 
@@ -1694,6 +1626,10 @@
   });
 
   elements.urlCancelButton.addEventListener('click', closeUrlImporter);
+  for (const dialog of [elements.urlDialog, elements.syncDialog]) {
+    dialog.addEventListener('close', () => { if (mode === 'url' || mode === 'sync') { mode = 'main'; render(); } });
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  }
   elements.bgrecoUrlInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -1744,7 +1680,7 @@
       showUrlImportError('Could not fetch that bgreco chart. Check the URL and your connection, or import the TXT file instead.');
     } finally {
       elements.urlImportButton.disabled = false;
-      elements.urlImportButton.textContent = 'Import chart';
+      elements.urlImportButton.textContent = 'Load chart';
     }
   });
 
@@ -1795,42 +1731,19 @@
   }
 
   async function stateHash() {
-    const bytes = new TextEncoder().encode(JSON.stringify(state));
+    const bytes = new TextEncoder().encode(JSON.stringify(libraryDataFromCharts(state.charts, state.activeChartId)));
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return bytesToBase64Url(digest);
   }
 
   async function encryptStateForSync(key) {
-    const plain = new TextEncoder().encode(JSON.stringify(state));
-    let payload = plain;
-    let compressed = false;
-    if (typeof CompressionStream === 'function') {
-      payload = new Uint8Array(await new Response(
-        new Blob([plain]).stream().pipeThrough(new CompressionStream('gzip'))
-      ).arrayBuffer());
-      compressed = true;
-    }
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload));
-    return {
-      version: 1,
-      compressed,
-      updatedAt: new Date().toISOString(),
-      iv: bytesToBase64Url(iv),
-      data: bytesToBase64Url(cipher)
-    };
+    const plain = new TextEncoder().encode(JSON.stringify(libraryDataFromCharts(state.charts, state.activeChartId)));
+    return { ...await encryptPayload(key, plain), updatedAt: new Date().toISOString() };
   }
 
   async function decryptSyncedState(key, payload) {
-    const iv = base64UrlToBytes(payload.iv);
-    const cipher = base64UrlToBytes(payload.data);
-    let plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher));
-    if (payload.compressed) {
-      plain = new Uint8Array(await new Response(
-        new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))
-      ).arrayBuffer());
-    }
-    return normalizeState(JSON.parse(new TextDecoder().decode(plain)));
+    const plain = await decryptPayload(key, payload);
+    return stateFromLibraryData(JSON.parse(new TextDecoder().decode(plain)));
   }
 
   function showSyncError(message) {
@@ -1861,6 +1774,7 @@
   async function pushSync({ force = false } = {}) {
     const config = loadSyncConfig();
     if (!config || syncBusy) return false;
+    if (anyDirty()) return false;
     const hash = await stateHash();
     if (!force && hash === config.lastSyncedHash) return true;
     syncBusy = true;
@@ -1915,7 +1829,7 @@
       if (payload.updatedAt === config.baseUpdatedAt && !conflict) {
         syncBusy = false;
         const pushed = await pushSync();
-        if (manual) showToast(pushed ? 'Already in sync.' : 'Sync will retry automatically.');
+        if (manual) showToast(pushed ? 'Already in sync.' : anyDirty() ? 'Save your changes first, then sync.' : 'Sync will retry automatically.');
         return pushed;
       }
       const remoteState = await decryptSyncedState(key, payload);
@@ -1937,7 +1851,7 @@
         editingRowIndex = null;
         labelPreviewSize = null;
         mode = mode === 'sync' ? 'sync' : 'main';
-        saveState();
+        persistAllState();
         render();
       } finally {
         suppressSyncPush = false;
@@ -2050,7 +1964,7 @@
 
   elements.resetButton.addEventListener('click', async () => {
     const chart = activeChart();
-    if (!(await confirmAction(`Reset “${chart.name}”? Labels, hidden chairs, colors, stands, and layout options will be cleared. The title, notes, and row counts will stay.`, { confirmLabel: 'Reset chart', danger: true }))) return;
+    if (!(await confirmAction(`Reset “${chart.title}”? Labels, hidden chairs, colors, stands, and layout options will be cleared. The title, notes, and row counts will stay.`, { confirmLabel: 'Reset chart', danger: true }))) return;
     commit((mutableChart) => {
       mutableChart.rows.forEach((row) => {
         row.labels = [];
@@ -2085,6 +1999,11 @@
       return;
     }
 
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      saveChanges();
+      return;
+    }
     const target = event.target;
     const isTyping = target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
@@ -2107,7 +2026,11 @@
     }
   });
 
-  window.addEventListener('beforeunload', saveState);
+  window.addEventListener('beforeunload', (event) => {
+    if (!anyDirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
 
   if (window.desktopApp) {
     const isTyping = () => {
@@ -2137,7 +2060,7 @@
   }
 
   populatePalette();
-  saveState();
+  updateSaveUi();
   render();
   importChartFromShareLink();
   if (loadSyncConfig()) pullSync().catch(() => {});
