@@ -1,85 +1,358 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <title>Isaac Weiss - Home</title>
-    <meta name="description" content="E-portfolio for Isaac Weiss, music educator." />
-    <meta name="keywords" content="isaac weiss, musician, music teacher, music educator, music, teacher, michigan" />
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎼</text></svg>">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.gstatic.com">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Crete+Round" rel="stylesheet">
-    <link rel="stylesheet" type="text/css" href="main_style.css" />
-    <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.8.3/jquery.min.js"></script>
-  </head>
-  <body>
-    <div class="wrapper" id="splash">
-      <header>
-        <a class="skip-to-main-content" href="#main">Skip to main content</a>
-        <nav>
-          <ul>
-            <li>
-              <a href="index.html">Home</a>
-            </li>
-            <li>
-              <a href="about.html">About</a>
-            </li>
-            <li class="has-submenu">
-              <a>Inside Mr. Weiss's Classroom</a>
-              <ul class="submenu">
-                <li>
-                  <a href="innovative-practice.html">Innovation in Practice</a>
-                </li>
-                <li>
-                  <a href="reflective-approach.html">The Reflective Approach</a>
-                </li>
-                <li>
-                  <a href="diversity-inclusion.html">Diversity &amp; Inclusion</a>
-                </li>
-                <li>
-                 <a href="videos.html">Teaching Videos</a>
-                </li>
-              </ul>
-            </li>
-            <li class="has-submenu">
-              <a>More&hellip;</a>
-              <ul class="submenu">
-                <li>
-                  <a href="lessons.html">Private Lessons</a>
-                </li>
-                <li>
-                  <a href="music.html">Music Composition</a>
-                </li>
-              </ul>
-            </li>
-            <li>
-              <a href="contact.html">Contact</a>
-            </li>
-          </ul>
-        </nav>
-        <label class="hamburger"><span></span></label>
-      </header>
-      <main id="main">
-        <div class="container">
-          <div class="spacer-large"></div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>bgreco-style Band/Orchestra Seating Chart</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Seating chart controls">
 
-          <h1>Isaac Weiss</h1>
-          <div class="spacer-small"></div>
-          <h2><i>musician / educator / developer</i></h2>
+      <section id="main-mode" class="mode-panel" aria-label="Main chart controls">
+        <div class="section-block library-block">
+          <button id="chart-library-button" class="wide-button library-button" type="button">Chart library…</button>
+          <div class="button-grid library-file-buttons">
+            <button id="import-button" type="button">Load data file…</button>
+            <button id="export-button" type="button">Save data file…</button>
+            <button id="import-bgreco-url-button" type="button">Load bgreco URL…</button>
+            <button id="copy-share-link-button" type="button">Share this chart…</button>
+            <button id="library-link-button" type="button">Open / get a library link…</button>
+            <button id="make-copy-button" type="button" hidden>Make your own copy</button>
+          </div>
+          <input id="import-file-input" type="file" accept=".txt,text/plain" hidden>
+          <div id="app-banner" class="app-banner" role="status"></div>
+        </div>
 
-          <div class="spacer-large"></div>
-          <div class="spacer-large"></div>
 
-          <div class="center">
-            <a class="button" href="about.html">Learn More</a>
+        <div class="section-block">
+        <div class="title-block">
+          <label class="field-label" for="chart-title">Chart title:</label>
+          <input id="chart-title" type="text" autocomplete="off">
+        </div>
+          <div class="section-heading">
+            <h2>Enter number of chairs per row:</h2>
+          </div>
+          <div id="row-controls" class="row-controls"></div>
+          <div class="button-row">
+            <button id="add-row-button" type="button">Add row</button>
+          </div>
+          <p class="hint green-hint">Click chairs to hide/show them.</p>
+          <div class="controls-list">
+          <div class="stepper-row">
+            <span>Straight rows:</span>
+            <div class="stepper" aria-label="Straight back rows">
+              <button id="straight-minus" type="button" aria-label="Fewer straight rows">−</button>
+<button id="straight-plus" type="button" aria-label="More straight rows">+</button>
+              <output id="straight-value">0</output>
+
+            </div>
+          </div>
+
+          <label class="check-row">
+            <input id="show-numbers" type="checkbox">
+            <span>Show numbers on seats</span>
+          </label>
+          <label class="check-row indented">
+            <input id="restart-numbers" type="checkbox">
+            <span>Restart numbers on each row</span>
+          </label>
+          <label class="check-row indented-more">
+            <input id="row-letters" type="checkbox">
+            <span>Give each row a letter</span>
+          </label>
+          <label class="check-row">
+            <input id="show-stands" type="checkbox">
+            <span>Show music stands</span>
+          </label>
+          <p id="stands-hint" class="inline-hint" hidden>Click the chart to toggle stands</p>
+          <label class="check-row">
+            <input id="flip-chart" type="checkbox">
+            <span>Flip chart</span>
+          </label>
+
+          <div class="stepper-row">
+            <span>Seat size:</span>
+            <div class="stepper" aria-label="Seat size">
+              <button id="seat-size-minus" type="button" aria-label="Smaller seats">−</button>
+<button id="seat-size-plus" type="button" aria-label="Larger seats">+</button>
+              <output id="seat-size-value">100%</output>
+
+            </div>
+          </div>
+
+          <button id="edit-colors-button" class="wide-button" type="button">Edit chair colors</button>
           </div>
         </div>
-      </main>
-      <footer style="background: rgba(0, 0, 0, 0.2)">
-        <p style="opacity: 1; color: white">© Isaac Weiss 2021. &nbsp; <a href="https://github.com/isaacweiss">GitHub</a> &nbsp; <a href="https://musescore.com/isaacweiss">MuseScore</a> &nbsp; <a href="https://netlify.app/privacy">Privacy Policy</a></p>
+
+        <div class="section-block">
+          <div class="button-grid">
+            <button id="print-button" class="primary" type="button">Print / PDF</button>
+            <button id="reset-button" class="danger-quiet" type="button">Reset chart…</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="label-mode" class="mode-panel" aria-label="Edit row labels" hidden>
+        <button class="back-link" id="label-cancel-button" type="button">← Back without applying</button>
+        <h2 id="label-mode-title">Labels for row 1</h2>
+        <p class="mode-instructions">
+          One label per line, left to right in the unflipped chart. Labels are placed on visible chairs in order, skipping hidden chairs.
+        </p>
+        <p class="mode-instructions">
+          Use <code>%</code> inside a label for a line break. Leave a line blank to keep a visible chair blank. Clear the whole list to bring back seat numbers for this row.
+        </p>
+        <textarea id="label-textarea" rows="18" spellcheck="false"></textarea>
+        <div class="stepper-row label-size-row">
+          <span>Label size</span>
+          <div class="stepper" aria-label="Label size">
+            <button id="label-size-minus" type="button" aria-label="Smaller labels">−</button>
+<button id="label-size-plus" type="button" aria-label="Larger labels">+</button>
+            <output id="label-size-value">15</output>
+
+          </div>
+        </div>
+        <button id="label-done-button" class="primary wide-button" type="button">Done</button>
+      </section>
+
+      <section id="color-mode" class="mode-panel" aria-label="Edit chair colors" hidden>
+        <h2>Edit chair colors</h2>
+        <p class="mode-instructions">
+          Choose a color, then left-click chairs to paint them. Right-click a chair to set its interior fill.
+        </p>
+        <div id="color-palette" class="color-palette" aria-label="Preset colors"></div>
+        <div class="custom-color-row">
+          <output id="custom-color-value">#000000</output>
+        </div>
+        <label class="check-row">
+          <input id="paint-outline" type="checkbox" checked>
+          <span>Color chairs</span>
+        </label>
+        <label class="check-row">
+          <input id="paint-label" type="checkbox" checked>
+          <span>Color chair labels</span>
+        </label>
+        <p class="hint">Colors stay attached to physical chair slots. Labels shift across visible chairs when chairs are hidden or shown.</p>
+        <div class="button-grid color-actions">
+          <button id="reset-colors-button" class="danger-quiet" type="button">Reset colors…</button>
+          <button id="color-done-button" class="primary" type="button">Done</button>
+        </div>
+      </section>
+
+      <footer class="credit">
+        <p><strong>bgreco-style Band/Orchestra Seating Chart</strong></p>
+        <p>Design after Brad Greco’s <a href="https://www.bgreco.net/band">Band/Orchestra Seating Chart</a>; re-implemented by Isaac Weiss with Meta Muse Spark 1.3. Not affiliated with or endorsed by bgreco.net.</p>
       </footer>
+
+    </aside>
+
+    <main class="main">
+      <header class="main-header">
+        <div class="undo-redo" role="group" aria-label="Undo and redo">
+          <button id="undo-button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+          </button>
+          <button id="redo-button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+          </button>
+          <button id="discard-button" type="button">Revert changes…</button>
+          <button id="save-button" type="button">Save changes…</button>
+          <span id="save-status" role="status"></span>
+        </div>
+        <div id="mode-banner" class="mode-banner" role="status" aria-live="polite"></div>
+      </header>
+
+      <section class="chart-card" aria-label="Seating chart">
+        <h2 id="printed-title" class="printed-title"></h2>
+        <svg id="chart-svg" viewBox="0 0 1200 760" role="img" aria-labelledby="svg-title svg-description">
+          <title id="svg-title">Orchestra seating chart</title>
+          <desc id="svg-description">Generated rows of chairs. In the editor, click a chair to hide or show it.</desc>
+          <g id="row-lines-layer"></g>
+          <g id="chairs-layer"></g>
+          <g id="stands-layer"></g>
+          <g id="podium-layer"></g>
+        </svg>
+      </section>
+
+      <section id="notes-card" class="notes-card">
+        <label for="chart-notes">Notes <span>(to appear below printed chart)</span></label>
+        <textarea id="chart-notes" rows="4" placeholder="Rehearsal notes, stand-partner reminders, room setup…"></textarea>
+        <div id="printed-notes" class="printed-notes" aria-hidden="true"></div>
+      </section>
+    </main>
+  </div>
+
+
+  <dialog id="library-dialog" class="library-dialog" aria-labelledby="library-dialog-title">
+    <div class="library-dialog-header">
+      <h2 id="library-dialog-title">Chart library</h2>
+      <span id="chart-library-count"></span>
+      <button id="library-close-button" class="dialog-close" type="button" aria-label="Close library">×</button>
     </div>
-    <script type="text/javascript" src="files/custom.js"></script>
-  </body>
+    <div id="chart-library" class="chart-library" role="listbox" aria-label="Chart library"></div>
+    <div class="library-dialog-actions">
+      <button id="new-chart-button" type="button">New</button>
+      <button id="duplicate-chart-button" type="button">Duplicate</button>
+      <button id="delete-chart-button" class="danger-quiet" type="button">Delete…</button>
+    </div>
+  </dialog>
+
+  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-dialog-title">
+    <button id="share-close-button" class="dialog-close" type="button" aria-label="Close share">×</button>
+    <h2 id="share-dialog-title">Share this chart</h2>
+    <p class="hint">Anyone with a link can open this chart.</p>
+    <label class="check-row"><input type="radio" name="share-kind" value="snapshot" checked><span>Snapshot link (frozen copy inside the link; later edits won’t update it)</span></label>
+    <label class="check-row" id="share-collab-row"><input type="radio" name="share-kind" value="collab"><span>Collaboration link (live chart; anyone with the link can edit)</span></label>
+    <p id="share-guest-nudge" class="hint" hidden>Get a library link to share a live collaboration chart. <button id="share-nudge-button" type="button">Open / get a library link…</button></p>
+    <button id="share-generate" type="button">Generate link</button>
+    <div class="share-link-row" id="share-row" hidden>
+      <input id="share-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Share link">
+      <button id="share-copy" type="button">Copy</button>
+    </div>
+    <p id="share-note" class="hint"></p>
+    <button id="share-stop-button" class="danger-quiet" type="button" hidden>Stop sharing…</button>
+  </dialog>
+
+  <dialog id="file-dialog" class="confirm-dialog file-dialog" aria-labelledby="file-dialog-title">
+    <h2 id="file-dialog-title"></h2>
+    <p id="file-dialog-text"></p>
+    <div class="library-dialog-actions">
+      <span class="library-dialog-spacer"></span>
+      <button id="file-cancel-button" type="button">Cancel</button>
+      <button id="file-action-button" class="primary" type="button"></button>
+    </div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-dialog-message">
+    <p id="confirm-dialog-message"></p>
+    <div class="library-dialog-actions">
+      <span class="library-dialog-spacer"></span>
+      <button id="confirm-cancel-button" type="button">Cancel</button>
+      <button id="confirm-ok-button" class="primary" type="button">OK</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="url-dialog" class="confirm-dialog panel-dialog" aria-label="Load bgreco URL">
+      <section id="url-mode" class="mode-panel" aria-label="Import bgreco chart URL">
+        <button class="dialog-close" id="url-cancel-button" type="button" aria-label="Close">×</button>
+        <h2>Load bgreco URL</h2>
+        <p class="mode-instructions">
+          Paste a bgreco.net chart URL. The chart is fetched from bgreco.net and added to your library as a new chart.
+        </p>
+        <input id="bgreco-url-input" type="url" aria-label="Chart URL" autocomplete="off" spellcheck="false"
+               placeholder="https://www.bgreco.net/band/…">
+        <p id="url-import-error" class="inline-error" role="alert" hidden></p>
+        <button id="url-import-button" class="primary wide-button" type="button">Load chart</button>
+      </section>
+  </dialog>
+  <dialog id="library-link-dialog" class="confirm-dialog panel-dialog" aria-labelledby="library-link-title">
+    <button class="dialog-close" id="library-link-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="library-link-title">Open / get a library link</h2>
+
+    <section id="library-open-section">
+      <p class="mode-instructions">
+        Your chart library lives at a private link. Paste your library link
+        (or just its code) to open your charts on this device. Anyone with
+        the link can open and change the library, and a lost link cannot
+        be recovered, so keep it somewhere safe.
+      </p>
+      <label class="field-label" for="library-code-input">Library link:</label>
+      <textarea id="library-code-input" rows="3" spellcheck="false" autocomplete="off"
+        placeholder="Paste your library link"></textarea>
+      <label class="check-row">
+        <input id="library-keep-checkbox" type="checkbox" checked>
+        <span>Keep my library open on this device</span>
+      </label>
+      <p id="library-link-error" class="inline-error" role="alert" hidden></p>
+      <div class="button-grid">
+        <button id="library-open-button" type="button">Open library</button>
+        <button id="library-create-button" type="button">Get a library link</button>
+      </div>
+      <div id="library-create-name-row" hidden>
+        <label class="field-label" for="library-name-input">Library name:</label>
+        <input id="library-name-input" type="text" autocomplete="off" value="My charts">
+        <button id="library-create-confirm-button" class="primary wide-button" type="button">Create library</button>
+      </div>
+    </section>
+
+    <section id="library-manage-section" hidden>
+      <label class="field-label" for="library-manage-name-input">Library name:</label>
+      <input id="library-manage-name-input" type="text" autocomplete="off">
+      <label class="field-label" for="library-link-input">Library link:</label>
+      <div class="share-link-row">
+        <input id="library-link-input" type="text" readonly spellcheck="false" autocomplete="off">
+        <button id="library-link-copy-button" type="button">Copy</button>
+      </div>
+      <p class="mode-instructions">
+        Anyone with this link can open and change your library. There is
+        no password and no way to recover a lost link, so keep it
+        somewhere safe, like a bookmark.
+      </p>
+      <label class="check-row">
+        <input id="library-manage-keep-checkbox" type="checkbox">
+        <span>Keep my library open on this device</span>
+      </label>
+      <p id="library-manage-error" class="inline-error" role="alert" hidden></p>
+      <div class="button-grid">
+        <button id="library-reload-button" type="button">Reload from server…</button>
+        <button id="library-reset-button" type="button">Get a new library link…</button>
+      </div>
+      <button id="library-forget-button" class="danger-quiet wide-button" type="button">Forget this library on this device</button>
+    </section>
+
+    <section id="library-bookmark-section" hidden>
+      <p class="mode-instructions">
+        This link is the only way back into your library. There is no
+        password and no recovery if you lose it, so save it now:
+        bookmark it, or email it to yourself.
+      </p>
+      <div class="share-link-row">
+        <input id="library-bookmark-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Your library link">
+        <button id="library-bookmark-copy-button" type="button">Copy</button>
+      </div>
+      <p><a id="library-bookmark-email" href="#">Email it to yourself</a></p>
+      <label class="check-row">
+        <input id="library-bookmark-saved-checkbox" type="checkbox">
+        <span>I’ve saved my library link</span>
+      </label>
+      <button id="library-bookmark-done-button" class="primary wide-button" type="button" disabled>Done</button>
+    </section>
+  </dialog>
+
+  <dialog id="guest-save-dialog" class="confirm-dialog panel-dialog" aria-labelledby="guest-save-title">
+    <button class="dialog-close" id="guest-save-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="guest-save-title">Save changes</h2>
+    <p class="mode-instructions">
+      You’re in a guest session, so there’s nowhere permanent to save to
+      yet. Guest charts are kept only until you close this tab.
+    </p>
+    <div class="dialog-button-stack">
+      <button id="guest-save-create-button" type="button">Get a library link and save</button>
+      <button id="guest-save-open-button" type="button">Open my library and save</button>
+      <button id="guest-save-file-button" type="button">Save this chart as a data file…</button>
+      <button id="guest-save-keep-button" type="button">Keep editing without saving</button>
+    </div>
+  </dialog>
+
+  <dialog id="stay-dialog" class="confirm-dialog panel-dialog" aria-labelledby="stay-title">
+    <button class="dialog-close" id="stay-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="stay-title">Still here?</h2>
+    <p class="mode-instructions">
+      You tried to close this tab with unsaved guest charts. Closing it
+      will delete them.
+    </p>
+    <div class="dialog-button-stack">
+      <button id="stay-create-button" type="button">Get a library link and save</button>
+      <button id="stay-file-button" type="button">Save as data file…</button>
+      <button id="stay-keep-button" type="button">Keep editing</button>
+    </div>
+  </dialog>
+
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
 </html>
