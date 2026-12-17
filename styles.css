@@ -201,8 +201,14 @@ textarea { resize: vertical; line-height: 1.45; }
 .printed-notes { display: none; }
 
 .toast {
-  position: fixed; right: 8px; bottom: 8px; z-index: 20;
-  max-width: min(440px, calc(100vw - 44px));
+  position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(440px, calc(100% - 16px));
+  margin-left: auto;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 4px 8px; border: 1px solid #000;
   background: #fff; color: #000;
   opacity: 0; pointer-events: none;

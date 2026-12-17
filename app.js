@@ -2297,6 +2297,64 @@
     return true;
   }
 
+  // Apply a metadata-only change (collaboration entry, library
+  // name) to the latest server payload instead of PUTting this
+  // tab's whole library. A stale tab must not overwrite newer
+  // chart data to record that a link was created or stopped, and
+  // cancelling an overwrite prompt must not leave the server
+  // metadata describing a link that no longer exists (or hiding
+  // one that does). The mutator edits the decrypted payload and
+  // returns false when there is nothing to change. This tab's
+  // base stays where it was when the server had moved on, so a
+  // later save still gets its conflict prompt; the banner says
+  // the online version is newer.
+  async function mergeLibraryMetadata(mutator) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const latest = await fetchLibrary(library.code);
+      const stale = latest.updatedAt !== library.baseUpdatedAt;
+      if (!mutator(latest.payload)) {
+        if (stale) library.changedElsewhere = true;
+        return true;
+      }
+      const { id, payload } = await encryptLibraryPayload(library.code, latest.payload);
+      try {
+        await storeRequest('library', id, 'PUT', {
+          payload, baseUpdatedAt: latest.updatedAt, force: false
+        });
+      } catch (error) {
+        if (error.status === 409) continue; // someone saved again; re-merge
+        throw error;
+      }
+      library.offline = false;
+      if (stale) {
+        library.changedElsewhere = true;
+      } else {
+        library.baseUpdatedAt = payload.updatedAt;
+        library.changedElsewhere = false;
+      }
+      writeLibraryCache();
+      return true;
+    }
+    const error = new Error('Library kept changing on the server.');
+    error.status = 409;
+    throw error;
+  }
+
+  // Clear collaboration metadata for exactly the links that were
+  // deleted. An entry pointing at a different (newer) link is
+  // left alone: that link is live, and this tab is simply stale.
+  function clearCollabMetadata(payload, deletedIds) {
+    let changed = false;
+    for (const item of payload.charts || []) {
+      if (item.collab && deletedIds.has(item.collab.id)) {
+        item.collab = null;
+        item.collabUpdatedAt = null;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   async function saveLibraryChart() {
     const chart = activeChart();
     const entry = library.entries.get(chart.id);
@@ -2462,7 +2520,23 @@
     entry.collabUpdatedAt = payload.updatedAt;
     library.entries.set(chart.id, entry);
     try {
-      await putLibrary();
+      // The mutator also runs on retries, and "nothing to change"
+      // covers both "already recorded" and "cannot record here"
+      // (chart gone from the server library, or shared under a
+      // different link), so track which one happened.
+      let recorded = false;
+      await mergeLibraryMetadata((serverPayload) => {
+        recorded = false;
+        const item = (serverPayload.charts || [])
+          .find((chartItem) => chartItem.id === chart.id);
+        if (!item || (item.collab && item.collab.id !== collab.id)) return false;
+        recorded = true;
+        if (item.collab) return false; // already recorded
+        item.collab = collab;
+        item.collabUpdatedAt = payload.updatedAt;
+        return true;
+      });
+      if (!recorded) throw new Error('Could not record the collaboration link.');
     } catch (error) {
       // Do not leave a live link the library does not know about.
       entry.collab = null;
@@ -2491,10 +2565,15 @@
         return false;
       }
     }
+    const deletedId = entry.collab.id;
     entry.collab = null;
     entry.collabUpdatedAt = null;
     writeLibraryCache();
-    try { await putLibrary(); } catch (error) {
+    try {
+      await mergeLibraryMetadata(
+        (serverPayload) => clearCollabMetadata(serverPayload, new Set([deletedId]))
+      );
+    } catch (error) {
       console.warn('Library update after stop sharing failed:', error);
       showToast('Sharing stopped. The library will catch up on your next save.');
     }
@@ -2753,7 +2832,11 @@
     library.name = name;
     render();
     try {
-      await putLibrary();
+      await mergeLibraryMetadata((serverPayload) => {
+        if (serverPayload.name === name) return false;
+        serverPayload.name = name;
+        return true;
+      });
       showToast('Library name saved.');
     } catch (error) {
       library.name = previous;
@@ -2784,6 +2867,13 @@
     const oldCode = library.code;
     const newCode = randomCode();
     try {
+      const latest = await fetchLibrary(oldCode);
+      if (latest.updatedAt !== library.baseUpdatedAt) {
+        library.changedElsewhere = true;
+        render();
+        showLibraryManageError('There is a newer online version of your library. Use the online version first, then get a new link.');
+        return;
+      }
       // Upload and verify the new copy before deleting the old one,
       // so a failure leaves the old link working.
       await putLibrary({ code: newCode, force: true });
@@ -2847,6 +2937,22 @@
       await storeRequest('library', id, 'DELETE');
     } catch (error) {
       console.warn('Delete library failed:', error);
+      if (deletedCollabs) {
+        const deletedIds = new Set(collabs.map((collab) => collab.id));
+        for (const entry of library.entries.values()) {
+          if (entry.collab && deletedIds.has(entry.collab.id)) {
+            entry.collab = null;
+            entry.collabUpdatedAt = null;
+          }
+        }
+        writeLibraryCache();
+        render();
+        await mergeLibraryMetadata(
+          (serverPayload) => clearCollabMetadata(serverPayload, deletedIds)
+        ).catch((mergeError) => {
+          console.warn('Could not clear collaboration metadata:', mergeError);
+        });
+      }
       showLibraryManageError(deletedCollabs
         ? 'Could not delete your library — it is still on the server, but its collaboration links have already stopped working. Check your connection and try again.'
         : 'Could not delete your library. It is still on the server; check your connection and try again.');
