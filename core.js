@@ -27,6 +27,10 @@
     return `${rowIndex}:${columnIndex}`;
   }
 
+  function chairsInRow(row) {
+    return clampInteger(row && row.count, 0, 40, 0);
+  }
+
   function getSlot(chart, rowIndex, columnIndex) {
     return {
       ...DEFAULT_SLOT,
@@ -38,7 +42,7 @@
     // Rows with no chairs take no space and do not count as straight
     // rows; geometry is computed over the rows that have chairs.
     const activeIndices = rows
-      .map((row, index) => (clampInteger(row.count, 0, 40, 0) > 0 ? index : -1))
+      .map((row, index) => (chairsInRow(row) > 0 ? index : -1))
       .filter((index) => index >= 0);
     const rowCount = Math.max(1, activeIndices.length);
     const straightCount = clampInteger(straightRows, 0, rowCount, 0);
@@ -55,7 +59,7 @@
     let frontRadius = 150;
     activeIndices.forEach((rowIndex, position) => {
       if (position >= rowCount - straightCount) return;
-      const count = clampInteger(rows[rowIndex].count, 0, 40, 0);
+      const count = chairsInRow(rows[rowIndex]);
       const needed = (56 * Math.max(0, count - 1)) / Math.PI - position * maxRadiusStep;
       frontRadius = Math.max(frontRadius, needed);
     });
@@ -70,7 +74,7 @@
     const podium = { x: VIEWBOX.width / 2, y: 680 };
 
     const result = rows.map((row, rowIndex) => {
-      const count = clampInteger(row.count, 0, 40, 0);
+      const count = chairsInRow(row);
       const position = activePosition.get(rowIndex);
       const straight = position !== undefined && position >= rowCount - straightCount;
       const radius = frontRadius + (position || 0) * radiusStep;
@@ -170,7 +174,7 @@
       const visibleColumns = [];
       let visibleIndex = 0;
 
-      for (let columnIndex = 0; columnIndex < clampInteger(row.count, 0, 40, 0); columnIndex += 1) {
+      for (let columnIndex = 0; columnIndex < chairsInRow(row); columnIndex += 1) {
         const key = slotKey(rowIndex, columnIndex);
         const slot = getSlot(chart, rowIndex, columnIndex);
         if (slot.hidden) {
@@ -226,7 +230,7 @@
   function visibleChairCount(chart) {
     let total = 0;
     chart.rows.forEach((row, rowIndex) => {
-      for (let columnIndex = 0; columnIndex < clampInteger(row.count, 0, 40, 0); columnIndex += 1) {
+      for (let columnIndex = 0; columnIndex < chairsInRow(row); columnIndex += 1) {
         if (!getSlot(chart, rowIndex, columnIndex).hidden) total += 1;
       }
     });
@@ -453,7 +457,7 @@
     const rows = chart.rows.slice(0, 16);
     let hasChairData = false;
     const chairs = rows.map((row, rowIndex) => {
-      const count = clampInteger(row.count, 0, 40, 0);
+      const count = chairsInRow(row);
       return Array.from({ length: count }, (_, columnIndex) => {
         const slot = getSlot(chart, rowIndex, columnIndex);
         const chairColor = normalizeHexColor(slot.color, '#000000');
@@ -472,7 +476,7 @@
     // reference app accepts that and defaults individual stands on.
     let hasStandData = false;
     const stands = rows.map((row, rowIndex) => {
-      const count = clampInteger(row.count, 0, 40, 0);
+      const count = chairsInRow(row);
       if (count === 0) return [];
       return Array.from({ length: count * 2 - 1 }, (_, standIndex) => {
         const columnIndex = Math.floor(standIndex / 2);
@@ -500,7 +504,7 @@
       showPodium: Boolean(chart.podiumEnabled),
       showPodiumStand: chart.podiumStand !== false,
       chairs: hasChairData ? chairs : [],
-      rows: rows.map((row) => clampInteger(row.count, 0, 40, 0)),
+      rows: rows.map((row) => chairsInRow(row)),
       stands: hasStandData ? stands : [],
       labels: rows.map((row) => (
         Array.isArray(row.labels) && row.labels.length

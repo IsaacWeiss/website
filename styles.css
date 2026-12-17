@@ -39,7 +39,7 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .undo-redo { display: flex; align-items: center; gap: 6px; }
 .undo-redo #save-button, .undo-redo #discard-button { height: 24px; }
-#save-status.unsaved { color: #c00000; font-weight: 700; }
+#save-status.unsaved, .guest-card .unsaved { color: #c00000; font-weight: 700; }
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 24px; padding: 0; border-radius: 3px;
@@ -78,20 +78,35 @@ textarea { resize: vertical; line-height: 1.45; }
 .row-control .remove-row-button:hover:not(:disabled) { background: transparent; }
 .back-link { margin: 0 0 16px; }
 
-/* Local buttons two per row; Chart library full width on top in
-   library mode. Sans, like every other styled button. */
-.library-button, .library-file-buttons button {
-  border: 1px solid #767676; border-radius: 3px; background: #efefef;
-  color: #000; padding: 2px 4px; text-align: center; white-space: nowrap;
+/* Top strip: Import / guest card / Export / Sync across the page.
+   Flex ratios match the approved 1366px mock widths
+   (245 / 354 / 321 / 397); hidden cards' space redistributes. */
+.top-strip { display: flex; gap: 6px; margin-bottom: 8px; align-items: stretch; }
+.strip-card {
+  padding: 6px; border: 1px solid #bbb; background: #f7f7f7; min-width: 0;
 }
-.library-button { display: block; width: 100%; margin: 0 0 4px; font-weight: 700; }
-.button-grid.library-file-buttons {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 0;
+.strip-card h2 {
+  margin: 0 0 4px; text-align: center; font-size: 16px; font-weight: 700;
 }
-.library-file-buttons button { display: block; width: 100%; margin: 0; }
-.library-file-buttons #make-copy-button { grid-column: 1 / -1; }
-.library-button:hover:not(:disabled), .library-file-buttons button:hover:not(:disabled) { background: #e2e2e2; }
-.library-button:active:not(:disabled), .library-file-buttons button:active:not(:disabled) { background: #d5d5d5; }
+#import-card { flex: 245 1 0; }
+.export-card { flex: 321 1 0; }
+.sync-card { flex: 397 1 0; }
+.strip-buttons { display: flex; gap: 4px; }
+.strip-buttons button {
+  flex: 1 1 auto; min-width: 0; margin: 0; padding: 2px 4px;
+  text-align: center; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+}
+.strip-buttons button[hidden] { display: none; }
+.strip-icon { width: 14px; height: 14px; flex: none; }
+.strip-card h2 .strip-icon { vertical-align: -2px; margin-right: 5px; }
+.library-button { font-weight: 700; }
+@media (max-width: 1010px) {
+  .top-strip { flex-wrap: wrap; }
+  .strip-card, .guest-card, .app-banner { flex: 1 1 260px !important; }
+  .guest-card { flex-basis: 340px !important; }
+  .strip-buttons { flex-wrap: wrap; }
+}
 
 .row-controls { display: grid; gap: 6px; }
 .row-control {
@@ -120,8 +135,8 @@ textarea { resize: vertical; line-height: 1.45; }
   width: 18px; height: 21px; border: 1px solid #767676; border-radius: 3px;
   background: #efefef; padding: 0; font-size: 13px; line-height: 1;
 }
-.stepper output { text-align: left; font-variant-numeric: tabular-nums; font-weight: 400; }
-.check-row { display: flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 400; }
+.stepper output { text-align: left; font-variant-numeric: tabular-nums; }
+.check-row { display: flex; align-items: center; gap: 5px; cursor: pointer; }
 .check-row input { width: 13px; height: 13px; margin: 0; accent-color: #0075ff; }
 .check-row.indented-more { margin-left: 22px; }
 
@@ -155,6 +170,7 @@ textarea { resize: vertical; line-height: 1.45; }
   display: block; width: auto; max-width: 100%; height: auto; min-height: 420px;
   max-height: calc(100vh - 158px); margin: -52px auto -26px;
 }
+#chart-svg.oversized-chart { margin: 0 auto; }
 .row-line { fill: none; stroke: #000; stroke-width: 2; stroke-linecap: round; }
 .chair, .stand-target, .podium { cursor: pointer; outline: none; }
 .chair rect { stroke-width: 2; }
@@ -206,8 +222,7 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .library-dialog { width: min(560px, calc(100vw - 48px)); padding: 20px; }
 .share-dialog { width: min(560px, calc(100vw - 32px)); }
-.confirm-dialog { width: min(440px, calc(100vw - 32px)); }
-.panel-dialog { width: min(440px, calc(100vw - 32px)); }
+.confirm-dialog, .panel-dialog { width: min(440px, calc(100vw - 32px)); }
 .library-dialog::backdrop, .share-dialog::backdrop, .confirm-dialog::backdrop {
   background: rgba(0, 0, 0, 0.25);
 }
@@ -222,8 +237,7 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .dialog-close:hover:not(:disabled) { background: transparent; }
 .share-dialog .dialog-close, .panel-dialog .dialog-close { float: right; }
-.panel-dialog h2 { margin: 0 0 6px; font-size: 20px; }
-.share-dialog h2, .file-dialog h2 { margin: 0 0 6px; font-size: 20px; }
+.panel-dialog h2, .share-dialog h2, .file-dialog h2 { margin: 0 0 6px; font-size: 20px; }
 .share-dialog .hint { margin: 0 0 10px; }
 .confirm-dialog p { margin: 0 0 6px; line-height: 1.35; }
 .share-link-row { display: flex; gap: 6px; }
@@ -271,7 +285,7 @@ textarea { resize: vertical; line-height: 1.45; }
     margin: 0; font-size: 14px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   }
-  .sidebar, .main-header, .toast, .credit,
+  .top-strip, .sidebar, .main-header, .toast, .credit, .startup-loading,
   .library-dialog, .share-dialog, .confirm-dialog, .file-dialog {
     display: none !important;
   }
@@ -304,32 +318,19 @@ textarea { resize: vertical; line-height: 1.45; }
   .stand-legend.no-enabled-stands { display: none !important; }
 }
 
-/* Guest warning card and the sync-with-server card under the
-   local buttons; the banner below them carries collaboration,
-   dead-link, and offline states. */
-.guest-card {
-  margin-top: 8px; padding: 6px 8px;
+/* Guest warning card sits second in the strip, before Export;
+   the banner card after Sync carries collaboration, dead-link,
+   changed-elsewhere, and offline states. */
+.guest-card, .app-banner {
+  min-width: 0; padding: 6px 8px;
   border: 1px solid #d8b400; background: #fff8d6; line-height: 1.3;
 }
-.guest-card p { margin: 0 0 6px; }
-.guest-card p:last-child { margin-bottom: 0; }
-.guest-card[hidden], .sync-card[hidden] { display: none; }
-.sync-card {
-  margin-top: 8px; padding: 8px;
-  border: 1px solid #bbb; background: #f7f7f7;
-}
-.sync-card h2 {
-  margin: 0 0 6px; text-align: center; font-size: 16px; font-weight: 700;
-}
-.sync-card-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.sync-card-buttons button { display: block; width: 100%; margin: 0; padding: 2px 4px; white-space: nowrap; }
-.sync-card-wide { display: block; width: 100%; margin: 6px 0 0; padding: 2px 4px; white-space: nowrap; }
-.sync-card-buttons[hidden] { display: none; }
-.app-banner {
-  margin-top: 8px; padding: 6px 8px;
-  border: 1px solid #d8b400; background: #fff8d6; line-height: 1.3;
-}
-.app-banner[hidden] { display: none; }
+.guest-card { flex: 354 1 0; }
+.app-banner { flex: 397 1 0; }
+.guest-card p { margin: 0; }
+.guest-card[hidden], .sync-card[hidden], #import-card[hidden],
+.shared-note[hidden], .app-banner[hidden] { display: none; }
+.shared-note { margin: 4px 0 0; text-align: center; line-height: 1.3; }
 .app-banner button {
   border: 0; background: transparent; color: #0000ee; padding: 0;
   font-family: "Times New Roman", Times, serif; font-size: 16px;
@@ -339,10 +340,12 @@ textarea { resize: vertical; line-height: 1.45; }
 .dialog-button-stack { display: grid; gap: 6px; margin-top: 10px; }
 .dialog-button-stack button { width: 100%; margin: 0; padding: 4px 8px; text-align: center; }
 #collab-stop-button { margin-top: 10px; }
-.chart-file-shared { color: #00a000; font-size: 12px; }
-@media print { .app-banner, .guest-card, .sync-card { display: none !important; } }
 button[hidden] { display: none !important; }
-/* The storage banner takes sidebar height; shrink the chart to fit. */
-.app-shell:has(.app-banner:not([hidden])) #chart-svg {
-  max-height: calc(100vh - 222px);
+/* Neutral state while a startup link resolves; visible in the
+   static HTML so the guest default never flashes first. */
+.startup-loading {
+  position: fixed; inset: 0; z-index: 50; background: #fff;
+  display: grid; place-items: center;
 }
+.startup-loading[hidden] { display: none; }
+.startup-loading p { margin: 0; font-size: 18px; }

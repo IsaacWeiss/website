@@ -5,22 +5,10 @@
 // key, or any chart contents. Stopping sharing proves ownership with
 // a secret whose hash was stored when the collaboration link was made.
 import { getStore } from '@netlify/blobs';
+import { categoryFor, json, randomId, rateLimited } from './lib/shared.mjs';
 
 const LIMITS = { library: 2_000_000, collab: 1_000_000 };
 const ID_PATTERNS = { library: /^[0-9a-f]{32}$/, collab: /^[A-Za-z0-9]{10}$/ };
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
-  });
-}
-
-function randomId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
-  return [...bytes].map((byte) => ALPHABET[byte % ALPHABET.length]).join('');
-}
 
 function validPayload(payload, limit) {
   return payload
@@ -48,7 +36,9 @@ async function setVerified(store, key, value, options) {
     && stored.updatedAt === value.updatedAt);
 }
 
-export default async (request) => {
+export default async (request, context) => {
+  const limited = rateLimited(request, context, categoryFor(request.method));
+  if (limited) return limited;
   const params = new URL(request.url).searchParams;
   const kind = params.get('kind') || '';
   if (!LIMITS[kind]) return json({ error: 'bad kind' }, 400);
