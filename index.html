@@ -18,27 +18,39 @@
       </div>
       <input id="import-file-input" type="file" accept=".txt,text/plain" hidden>
     </section>
-    <div id="guest-card" class="guest-card">
-      <p><strong>Guest session</strong> — kept only until you close this tab. <span id="guest-card-note">Export, or sync online free, no login needed.</span></p>
+    <div id="controls-slot" class="controls-slot">
+      <div class="slot-row">
+        <button id="undo-button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button id="redo-button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+        </button>
+        <span class="slot-status"><span id="save-status" role="status"></span></span>
+        <span id="guest-card-note" class="guest-note"></span>
+      </div>
+      <div class="slot-row slot-save-row">
+        <button id="discard-button" type="button">Revert…</button>
+        <button id="save-button" type="button">Save…</button>
+      </div>
     </div>
     <section class="strip-card export-card" aria-label="Export">
       <h2><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>Export</h2>
       <div class="strip-buttons">
         <button id="export-button" type="button">Save data file…</button>
         <button id="print-button" type="button">Print / PDF</button>
-        <button id="share-snapshot-button" type="button"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>Share snapshot…</button>
+        <button id="share-snapshot-button" type="button"><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>Share snapshot…</button>
         <button id="make-copy-button" type="button" hidden>Make your own copy…</button>
       </div>
     </section>
     <section id="sync-card" class="strip-card sync-card" aria-label="Sync with server">
       <h2><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>Sync with server</h2>
       <div class="strip-buttons">
-        <button id="chart-library-button" class="library-button" type="button" hidden>My library…</button>
+        <button id="chart-library-button" class="library-button" type="button" hidden>My library… <span id="library-unsaved-note" class="unsaved" hidden>(unsaved)</span></button>
         <button id="load-library-button" type="button">Open library…</button>
         <button id="save-library-button" type="button">Create library…</button>
-        <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><span id="get-collab-link-label">Share collaboration link…</span></button>
+        <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><svg class="strip-icon people-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="get-collab-link-label">Share collaboration link…</span></button>
       </div>
-      <p id="shared-note" class="shared-note" hidden>Everyone with the link can edit. Your saved changes are visible to them.</p>
     </section>
     <div id="app-banner" class="app-banner" role="status" hidden></div>
   </div>
@@ -166,20 +178,7 @@
     </aside>
 
     <main class="main">
-      <header class="main-header">
-        <div class="undo-redo" role="group" aria-label="Undo and redo">
-          <button id="undo-button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
-          </button>
-          <button id="redo-button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
-          </button>
-          <button id="discard-button" type="button">Revert changes…</button>
-          <button id="save-button" type="button">Save changes…</button>
-          <span id="save-status" role="status"></span>
-        </div>
-        <div id="mode-banner" class="mode-banner" role="status" aria-live="polite"></div>
-      </header>
+      <div id="mode-banner" class="mode-banner" role="status" aria-live="polite" hidden></div>
 
       <section class="chart-card" aria-label="Seating chart">
         <h2 id="printed-title" class="printed-title"></h2>
@@ -219,7 +218,7 @@
   <dialog id="snapshot-dialog" class="share-dialog" aria-labelledby="snapshot-dialog-title">
     <button id="snapshot-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
     <h2 id="snapshot-dialog-title">Share snapshot</h2>
-    <p class="hint">Anyone with this link can open a frozen copy of this chart. Later edits won’t update it, and nothing is saved online.</p>
+    <p class="hint">This link contains the whole chart — nothing is saved online. Anyone with it can open a copy of the chart as it is now.</p>
     <div class="share-link-row">
       <input id="snapshot-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Snapshot link">
       <button id="snapshot-copy" type="button">Copy</button>
@@ -230,7 +229,7 @@
   <dialog id="collab-dialog" class="share-dialog" aria-labelledby="collab-dialog-title">
     <button id="collab-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
     <h2 id="collab-dialog-title">Share collaboration link</h2>
-    <p class="hint">Anyone with this link can open and edit the live chart. Changes they save are visible to everyone with the link, including you.</p>
+    <p class="hint">Anyone with this link can open and edit the live chart. Changes they save are visible to everyone with the link, including you. The chart will be updated within your library.</p>
     <button id="collab-generate" type="button">Generate link</button>
     <div class="share-link-row" id="collab-row" hidden>
       <input id="collab-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Collaboration link">
@@ -342,14 +341,14 @@
     <button class="dialog-close" id="bookmark-close-button" type="button" aria-label="Close">×</button>
     <h2 id="bookmark-title">Save your library link</h2>
     <p class="mode-instructions">
-      This link is the only way back into your library. There is no
-      password and no recovery if you lose it, so save it now:
-      bookmark it, or email it to yourself.
+      This link is the only way back into your library.
+      <strong class="unsaved">There is no password and no recovery if you lose it, so save it now.</strong>
     </p>
     <div class="share-link-row">
       <input id="library-bookmark-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Your library link">
       <button id="library-bookmark-copy-button" type="button">Copy</button>
     </div>
+    <p>Drag this to your bookmarks bar: <a id="library-bookmark-drag" href="#" draggable="true">My library</a></p>
     <p><a id="library-bookmark-email" href="#">Email it to yourself</a></p>
     <label class="check-row">
       <input id="library-bookmark-saved-checkbox" type="checkbox">
