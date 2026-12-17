@@ -13,17 +13,28 @@
 
       <section id="main-mode" class="mode-panel" aria-label="Main chart controls">
         <div class="section-block library-block">
-          <button id="chart-library-button" class="wide-button library-button" type="button">Chart library…</button>
           <div class="button-grid library-file-buttons">
             <button id="import-button" type="button">Load data file…</button>
             <button id="export-button" type="button">Save data file…</button>
             <button id="import-bgreco-url-button" type="button">Load bgreco URL…</button>
-            <button id="copy-share-link-button" type="button">Share this chart…</button>
-            <button id="library-link-button" type="button">Open / get a library link…</button>
-            <button id="make-copy-button" type="button" hidden>Make your own copy</button>
+            <button id="share-snapshot-button" type="button">Share snapshot…</button>
+            <button id="make-copy-button" type="button" hidden>Make your own copy…</button>
           </div>
           <input id="import-file-input" type="file" accept=".txt,text/plain" hidden>
-          <div id="app-banner" class="app-banner" role="status"></div>
+          <div id="guest-card" class="guest-card">
+            <p><strong>Guest session</strong> — this chart is kept only until you close this tab.</p>
+            <p>Saving to an online library is free, no login needed.</p>
+          </div>
+          <div id="sync-card" class="sync-card">
+            <h2>Sync with server</h2>
+            <button id="chart-library-button" class="wide-button library-button" type="button" hidden>My library…</button>
+            <div class="button-grid sync-card-buttons">
+              <button id="load-library-button" type="button">Load library…</button>
+              <button id="save-library-button" type="button">Save library…</button>
+            </div>
+            <button id="get-collab-link-button" class="sync-card-wide" type="button" disabled>Share collaboration link…</button>
+          </div>
+          <div id="app-banner" class="app-banner" role="status" hidden></div>
         </div>
 
 
@@ -187,32 +198,41 @@
 
   <dialog id="library-dialog" class="library-dialog" aria-labelledby="library-dialog-title">
     <div class="library-dialog-header">
-      <h2 id="library-dialog-title">Chart library</h2>
+      <h2 id="library-dialog-title">My library</h2>
       <span id="chart-library-count"></span>
       <button id="library-close-button" class="dialog-close" type="button" aria-label="Close library">×</button>
     </div>
-    <div id="chart-library" class="chart-library" role="listbox" aria-label="Chart library"></div>
+    <div id="chart-library" class="chart-library" role="listbox" aria-label="My library"></div>
     <div class="library-dialog-actions">
       <button id="new-chart-button" type="button">New</button>
       <button id="duplicate-chart-button" type="button">Duplicate</button>
       <button id="delete-chart-button" class="danger-quiet" type="button">Delete…</button>
+      <button id="my-library-link-button" style="margin-left:auto" type="button">Edit library…</button>
     </div>
   </dialog>
 
-  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-dialog-title">
-    <button id="share-close-button" class="dialog-close" type="button" aria-label="Close share">×</button>
-    <h2 id="share-dialog-title">Share this chart</h2>
-    <p class="hint">Anyone with a link can open this chart.</p>
-    <label class="check-row"><input type="radio" name="share-kind" value="snapshot" checked><span>Snapshot link (frozen copy inside the link; later edits won’t update it)</span></label>
-    <label class="check-row" id="share-collab-row"><input type="radio" name="share-kind" value="collab"><span>Collaboration link (live chart; anyone with the link can edit)</span></label>
-    <p id="share-guest-nudge" class="hint" hidden>Get a library link to share a live collaboration chart. <button id="share-nudge-button" type="button">Open / get a library link…</button></p>
-    <button id="share-generate" type="button">Generate link</button>
-    <div class="share-link-row" id="share-row" hidden>
-      <input id="share-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Share link">
-      <button id="share-copy" type="button">Copy</button>
+  <dialog id="snapshot-dialog" class="share-dialog" aria-labelledby="snapshot-dialog-title">
+    <button id="snapshot-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
+    <h2 id="snapshot-dialog-title">Share snapshot</h2>
+    <p class="hint">Anyone with this link can open a frozen copy of this chart. Later edits won’t update it, and nothing is saved online.</p>
+    <div class="share-link-row">
+      <input id="snapshot-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Snapshot link">
+      <button id="snapshot-copy" type="button">Copy</button>
     </div>
-    <p id="share-note" class="hint"></p>
-    <button id="share-stop-button" class="danger-quiet" type="button" hidden>Stop sharing…</button>
+    <p id="snapshot-note" class="hint"></p>
+  </dialog>
+
+  <dialog id="collab-dialog" class="share-dialog" aria-labelledby="collab-dialog-title">
+    <button id="collab-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
+    <h2 id="collab-dialog-title">Share collaboration link</h2>
+    <p class="hint">Anyone with this link can open and edit the live chart. Changes they save are visible to everyone with the link, including you.</p>
+    <button id="collab-generate" type="button">Generate link</button>
+    <div class="share-link-row" id="collab-row" hidden>
+      <input id="collab-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Collaboration link">
+      <button id="collab-copy" type="button">Copy</button>
+    </div>
+    <p id="collab-note" class="hint"></p>
+    <button id="collab-stop-button" class="danger-quiet" type="button" hidden>Stop sharing…</button>
   </dialog>
 
   <dialog id="file-dialog" class="confirm-dialog file-dialog" aria-labelledby="file-dialog-title">
@@ -230,6 +250,7 @@
     <div class="library-dialog-actions">
       <span class="library-dialog-spacer"></span>
       <button id="confirm-cancel-button" type="button">Cancel</button>
+      <button id="confirm-alt-button" type="button" hidden></button>
       <button id="confirm-ok-button" class="primary" type="button">OK</button>
     </div>
   </dialog>
@@ -240,8 +261,8 @@
       <section id="url-mode" class="mode-panel" aria-label="Import bgreco chart URL">
         <button class="dialog-close" id="url-cancel-button" type="button" aria-label="Close">×</button>
         <h2>Load bgreco URL</h2>
-        <p class="mode-instructions">
-          Paste a bgreco.net chart URL. The chart is fetched from bgreco.net and added to your library as a new chart.
+        <p class="mode-instructions" id="url-import-instructions">
+          Paste a bgreco.net chart URL. The chart is fetched from bgreco.net.
         </p>
         <input id="bgreco-url-input" type="url" aria-label="Chart URL" autocomplete="off" spellcheck="false"
                placeholder="https://www.bgreco.net/band/…">
@@ -249,90 +270,99 @@
         <button id="url-import-button" class="primary wide-button" type="button">Load chart</button>
       </section>
   </dialog>
-  <dialog id="library-link-dialog" class="confirm-dialog panel-dialog" aria-labelledby="library-link-title">
-    <button class="dialog-close" id="library-link-close-button" type="button" aria-label="Close">×</button>
-    <h2 id="library-link-title">Open / get a library link</h2>
+  <dialog id="load-library-dialog" class="confirm-dialog panel-dialog" aria-labelledby="load-library-title">
+    <button class="dialog-close" id="load-library-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="load-library-title">Load library</h2>
+    <p class="mode-instructions">
+      Your chart library lives at a private link. Paste your library link
+      (or just its code) to open your charts on this device. Anyone with
+      the link can open and change the library, and a lost link cannot
+      be recovered, so keep it somewhere safe.
+    </p>
+    <label class="field-label" for="library-code-input">Library link:</label>
+    <textarea id="library-code-input" rows="3" spellcheck="false" autocomplete="off"
+      placeholder="Paste your library link"></textarea>
+    <label class="check-row">
+      <input id="library-keep-checkbox" type="checkbox" checked>
+      <span>Keep my library open on this device</span>
+    </label>
+    <p id="library-link-error" class="inline-error" role="alert" hidden></p>
+    <button id="library-open-button" class="primary wide-button" type="button">Open library</button>
+  </dialog>
 
-    <section id="library-open-section">
-      <p class="mode-instructions">
-        Your chart library lives at a private link. Paste your library link
-        (or just its code) to open your charts on this device. Anyone with
-        the link can open and change the library, and a lost link cannot
-        be recovered, so keep it somewhere safe.
-      </p>
-      <label class="field-label" for="library-code-input">Library link:</label>
-      <textarea id="library-code-input" rows="3" spellcheck="false" autocomplete="off"
-        placeholder="Paste your library link"></textarea>
-      <label class="check-row">
-        <input id="library-keep-checkbox" type="checkbox" checked>
-        <span>Keep my library open on this device</span>
-      </label>
-      <p id="library-link-error" class="inline-error" role="alert" hidden></p>
-      <div class="button-grid">
-        <button id="library-open-button" type="button">Open library</button>
-        <button id="library-create-button" type="button">Get a library link</button>
-      </div>
-      <div id="library-create-name-row" hidden>
-        <label class="field-label" for="library-name-input">Library name:</label>
-        <input id="library-name-input" type="text" autocomplete="off" value="My charts">
-        <button id="library-create-confirm-button" class="primary wide-button" type="button">Create library</button>
-      </div>
-    </section>
+  <dialog id="save-library-dialog" class="confirm-dialog panel-dialog" aria-labelledby="save-library-title">
+    <button class="dialog-close" id="save-library-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="save-library-title">Save library</h2>
+    <p class="mode-instructions">
+      Save this chart to a new online library. You’ll get a private
+      library link — no login, no password. Anyone with the link can
+      open and change the library, and a lost link cannot be recovered.
+    </p>
+    <label class="field-label" for="library-name-input">Library name:</label>
+    <input id="library-name-input" type="text" autocomplete="off" value="My charts">
+    <label class="check-row">
+      <input id="save-library-keep-checkbox" type="checkbox" checked>
+      <span>Keep my library open on this device</span>
+    </label>
+    <p id="save-library-error" class="inline-error" role="alert" hidden></p>
+    <button id="library-create-confirm-button" class="primary wide-button" type="button">Create library</button>
+  </dialog>
 
-    <section id="library-manage-section" hidden>
-      <label class="field-label" for="library-manage-name-input">Library name:</label>
-      <input id="library-manage-name-input" type="text" autocomplete="off">
-      <label class="field-label" for="library-link-input">Library link:</label>
-      <div class="share-link-row">
-        <input id="library-link-input" type="text" readonly spellcheck="false" autocomplete="off">
-        <button id="library-link-copy-button" type="button">Copy</button>
-      </div>
-      <p class="mode-instructions">
-        Anyone with this link can open and change your library. There is
-        no password and no way to recover a lost link, so keep it
-        somewhere safe, like a bookmark.
-      </p>
-      <label class="check-row">
-        <input id="library-manage-keep-checkbox" type="checkbox">
-        <span>Keep my library open on this device</span>
-      </label>
-      <p id="library-manage-error" class="inline-error" role="alert" hidden></p>
-      <div class="button-grid">
-        <button id="library-reload-button" type="button">Reload from server…</button>
-        <button id="library-reset-button" type="button">Get a new library link…</button>
-      </div>
-      <button id="library-forget-button" class="danger-quiet wide-button" type="button">Forget this library on this device</button>
-    </section>
+  <dialog id="manage-library-dialog" class="confirm-dialog panel-dialog" aria-labelledby="manage-library-title">
+    <button class="dialog-close" id="manage-library-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="manage-library-title">Edit library</h2>
+    <label class="field-label" for="library-manage-name-input">Library name:</label>
+    <input id="library-manage-name-input" type="text" autocomplete="off">
+    <label class="field-label" for="library-link-input">Library link:</label>
+    <div class="share-link-row">
+      <input id="library-link-input" type="text" readonly spellcheck="false" autocomplete="off">
+      <button id="library-link-copy-button" type="button">Copy</button>
+    </div>
+    <p class="mode-instructions">
+      Anyone with this link can open and change your library. There is
+      no password and no way to recover a lost link, so keep it
+      somewhere safe, like a bookmark.
+    </p>
+    <label class="check-row">
+      <input id="library-manage-keep-checkbox" type="checkbox">
+      <span>Keep my library open on this device</span>
+    </label>
+    <p id="library-manage-error" class="inline-error" role="alert" hidden></p>
+    <button id="library-reset-button" class="wide-button" type="button">Get a new library link…</button>
+    <button id="library-forget-button" class="danger-quiet wide-button" type="button">Forget this library on this device</button>
+    <button id="library-delete-button" class="danger-quiet wide-button" type="button">Delete library…</button>
+  </dialog>
 
-    <section id="library-bookmark-section" hidden>
-      <p class="mode-instructions">
-        This link is the only way back into your library. There is no
-        password and no recovery if you lose it, so save it now:
-        bookmark it, or email it to yourself.
-      </p>
-      <div class="share-link-row">
-        <input id="library-bookmark-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Your library link">
-        <button id="library-bookmark-copy-button" type="button">Copy</button>
-      </div>
-      <p><a id="library-bookmark-email" href="#">Email it to yourself</a></p>
-      <label class="check-row">
-        <input id="library-bookmark-saved-checkbox" type="checkbox">
-        <span>I’ve saved my library link</span>
-      </label>
-      <button id="library-bookmark-done-button" class="primary wide-button" type="button" disabled>Done</button>
-    </section>
+  <dialog id="bookmark-dialog" class="confirm-dialog panel-dialog" aria-labelledby="bookmark-title">
+    <button class="dialog-close" id="bookmark-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="bookmark-title">Save your library link</h2>
+    <p class="mode-instructions">
+      This link is the only way back into your library. There is no
+      password and no recovery if you lose it, so save it now:
+      bookmark it, or email it to yourself.
+    </p>
+    <div class="share-link-row">
+      <input id="library-bookmark-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Your library link">
+      <button id="library-bookmark-copy-button" type="button">Copy</button>
+    </div>
+    <p><a id="library-bookmark-email" href="#">Email it to yourself</a></p>
+    <label class="check-row">
+      <input id="library-bookmark-saved-checkbox" type="checkbox">
+      <span>I’ve saved my library link</span>
+    </label>
+    <button id="library-bookmark-done-button" class="primary wide-button" type="button" disabled>Done</button>
   </dialog>
 
   <dialog id="guest-save-dialog" class="confirm-dialog panel-dialog" aria-labelledby="guest-save-title">
     <button class="dialog-close" id="guest-save-close-button" type="button" aria-label="Close">×</button>
-    <h2 id="guest-save-title">Save changes</h2>
+    <h2 id="guest-save-title">Keep this chart?</h2>
     <p class="mode-instructions">
       You’re in a guest session, so there’s nowhere permanent to save to
-      yet. Guest charts are kept only until you close this tab.
+      yet. This chart is kept only until you close this tab.
     </p>
     <div class="dialog-button-stack">
-      <button id="guest-save-create-button" type="button">Get a library link and save</button>
-      <button id="guest-save-open-button" type="button">Open my library and save</button>
+      <button id="guest-save-create-button" type="button">Save library…</button>
+      <button id="guest-save-open-button" type="button">Load library…</button>
       <button id="guest-save-file-button" type="button">Save this chart as a data file…</button>
       <button id="guest-save-keep-button" type="button">Keep editing without saving</button>
     </div>
@@ -342,11 +372,11 @@
     <button class="dialog-close" id="stay-close-button" type="button" aria-label="Close">×</button>
     <h2 id="stay-title">Still here?</h2>
     <p class="mode-instructions">
-      You tried to close this tab with unsaved guest charts. Closing it
-      will delete them.
+      You tried to close this tab with unsaved changes. Closing it
+      will delete this chart.
     </p>
     <div class="dialog-button-stack">
-      <button id="stay-create-button" type="button">Get a library link and save</button>
+      <button id="stay-create-button" type="button">Save library…</button>
       <button id="stay-file-button" type="button">Save as data file…</button>
       <button id="stay-keep-button" type="button">Keep editing</button>
     </div>

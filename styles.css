@@ -10,7 +10,7 @@ button, input, select, textarea { font: inherit; }
 button {
   border: 1px solid #767676; border-radius: 3px; background: #efefef; color: #000;
   padding: 1px 8px; cursor: pointer;
-  font-family: Arial, Helvetica, sans-serif; font-size: 13px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 13px;
 }
 button:hover:not(:disabled) { background: #e5e5e5; }
 button:disabled { cursor: not-allowed; opacity: 0.45; }
@@ -21,7 +21,7 @@ button:focus-visible, input:focus, select:focus, textarea:focus {
 input, select, textarea {
   width: 100%; border: 1px solid #767676; border-radius: 2px;
   background: #fff; color: #000; padding: 1px 3px;
-  font-family: Arial, Helvetica, sans-serif; font-size: 13px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 13px;
 }
 textarea { resize: vertical; line-height: 1.45; }
 
@@ -78,19 +78,18 @@ textarea { resize: vertical; line-height: 1.45; }
 .row-control .remove-row-button:hover:not(:disabled) { background: transparent; }
 .back-link { margin: 0 0 16px; }
 
-/* Library/load/save buttons: native-looking, two per row,
-   Chart library full width on top. */
+/* Local buttons two per row; Chart library full width on top in
+   library mode. Sans, like every other styled button. */
 .library-button, .library-file-buttons button {
   border: 1px solid #767676; border-radius: 3px; background: #efefef;
-  color: #000; padding: 2px 8px; text-align: center;
-  font-family: "Times New Roman", Times, serif; font-size: 15px;
+  color: #000; padding: 2px 4px; text-align: center; white-space: nowrap;
 }
 .library-button { display: block; width: 100%; margin: 0 0 4px; font-weight: 700; }
 .button-grid.library-file-buttons {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 0;
 }
-.library-file-buttons #library-link-button, .library-file-buttons #make-copy-button { grid-column: 1 / -1; }
 .library-file-buttons button { display: block; width: 100%; margin: 0; }
+.library-file-buttons #make-copy-button { grid-column: 1 / -1; }
 .library-button:hover:not(:disabled), .library-file-buttons button:hover:not(:disabled) { background: #e2e2e2; }
 .library-button:active:not(:disabled), .library-file-buttons button:active:not(:disabled) { background: #d5d5d5; }
 
@@ -143,7 +142,7 @@ textarea { resize: vertical; line-height: 1.45; }
   display: grid; grid-template-columns: 72px 1fr; align-items: center;
   gap: 10px; margin-bottom: 14px;
 }
-.custom-color-row output { font-family: Arial, Helvetica, sans-serif; font-weight: 400; }
+.custom-color-row output { font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 13px; font-weight: 400; }
 .color-actions { margin-top: 8px; align-items: stretch; }
 .color-actions button { flex: 1; height: 24px; margin: 0; padding: 1px 8px; white-space: nowrap; }
 
@@ -230,8 +229,8 @@ textarea { resize: vertical; line-height: 1.45; }
 .share-link-row { display: flex; gap: 6px; }
 .share-link-row input { flex: 1; min-width: 0; }
 .share-link-row[hidden] { display: none; }
-#share-generate { display: block; width: 180px; margin: 8px 0; }
-#share-dialog .check-row { justify-content: flex-start; text-align: left; }
+#collab-generate { display: block; width: 180px; margin: 8px 0; }
+
 .panel-dialog .back-link { float: right; }
 .panel-dialog .wide-button { width: 100%; }
 .panel-dialog .button-grid { display: flex; gap: 6px; margin-top: 6px; }
@@ -305,7 +304,27 @@ textarea { resize: vertical; line-height: 1.45; }
   .stand-legend.no-enabled-stands { display: none !important; }
 }
 
-/* Guest / collaboration / library-state banner under the buttons. */
+/* Guest warning card and the sync-with-server card under the
+   local buttons; the banner below them carries collaboration,
+   dead-link, and offline states. */
+.guest-card {
+  margin-top: 8px; padding: 6px 8px;
+  border: 1px solid #d8b400; background: #fff8d6; line-height: 1.3;
+}
+.guest-card p { margin: 0 0 6px; }
+.guest-card p:last-child { margin-bottom: 0; }
+.guest-card[hidden], .sync-card[hidden] { display: none; }
+.sync-card {
+  margin-top: 8px; padding: 8px;
+  border: 1px solid #bbb; background: #f7f7f7;
+}
+.sync-card h2 {
+  margin: 0 0 6px; text-align: center; font-size: 16px; font-weight: 700;
+}
+.sync-card-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.sync-card-buttons button { display: block; width: 100%; margin: 0; padding: 2px 4px; white-space: nowrap; }
+.sync-card-wide { display: block; width: 100%; margin: 6px 0 0; padding: 2px 4px; white-space: nowrap; }
+.sync-card-buttons[hidden] { display: none; }
 .app-banner {
   margin-top: 8px; padding: 6px 8px;
   border: 1px solid #d8b400; background: #fff8d6; line-height: 1.3;
@@ -319,10 +338,9 @@ textarea { resize: vertical; line-height: 1.45; }
 .app-banner button:hover:not(:disabled) { background: transparent; }
 .dialog-button-stack { display: grid; gap: 6px; margin-top: 10px; }
 .dialog-button-stack button { width: 100%; margin: 0; padding: 4px 8px; text-align: center; }
-#share-stop-button { margin-top: 10px; }
-#share-guest-nudge button { margin-left: 4px; }
+#collab-stop-button { margin-top: 10px; }
 .chart-file-shared { color: #00a000; font-size: 12px; }
-@media print { .app-banner { display: none !important; } }
+@media print { .app-banner, .guest-card, .sync-card { display: none !important; } }
 button[hidden] { display: none !important; }
 /* The storage banner takes sidebar height; shrink the chart to fit. */
 .app-shell:has(.app-banner:not([hidden])) #chart-svg {
