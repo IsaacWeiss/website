@@ -63,8 +63,6 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .icon-button svg { width: 16px; height: 16px; }
 .icon-button:disabled { opacity: 0.38; }
-.mode-banner { color: #000; line-height: 1.45; margin-bottom: 4px; }
-.mode-banner[hidden] { display: none; }
 
 .section-block { margin-bottom: 12px; }
 .section-heading {
@@ -135,7 +133,7 @@ textarea { resize: vertical; line-height: 1.45; }
 /* Import is a sidebar card, not part of the strip: its buttons
    keep the sidebar's serif at full size at every width. */
 #import-card .strip-buttons button {
-  font-family: "Times New Roman", Times, serif; font-size: 16px;
+  font-family: "Times New Roman", Times, serif; font-size: 15px;
 }
 .strip-card, .sidebar-card {
   display: flex; gap: 6px; flex: 0 1 auto; min-width: 0;
@@ -374,6 +372,11 @@ textarea { resize: vertical; line-height: 1.45; }
 .share-link-row { display: flex; gap: 6px; }
 .share-link-row input { flex: 1; min-width: 0; }
 .share-link-row[hidden] { display: none; }
+.library-manage-name-row { display: flex; align-items: center; gap: 6px; }
+.library-manage-name-row input { flex: 1; min-width: 0; }
+.library-manage-name-row input:disabled { background: #eee; color: #666; }
+.library-manage-name-row button { flex: none; }
+.library-manage-name-row [hidden] { display: none; }
 #collab-generate { display: block; width: 180px; margin: 8px 0; }
 
 .panel-dialog .back-link { float: right; }
@@ -392,6 +395,7 @@ textarea { resize: vertical; line-height: 1.45; }
   text-align: left; font-family: "Times New Roman", Times, serif; font-size: 16px;
 }
 .chart-file:hover:not(:disabled) { background: #eeeeee; border-color: transparent; }
+div.chart-file { cursor: pointer; box-sizing: border-box; }
 /* Pale blue-gray, deliberately unlike the saturated blue of a
    checked native checkbox. */
 .chart-file.selected { background: #dbe4f0; color: #000; }
@@ -409,8 +413,10 @@ textarea { resize: vertical; line-height: 1.45; }
   flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
   padding: 1px 6px; border: 1px solid #d8b400; background: #fff8d6; color: #000;
   font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 12px;
-  white-space: nowrap;
+  white-space: nowrap; cursor: pointer;
 }
+.shared-live-box:hover { background: #ffefb0; }
+.shared-live-box:focus-visible { outline: 2px solid #5b7fa6; outline-offset: 1px; }
 .shared-live-box .strip-icon { width: 14px; height: 14px; }
 .chart-file-name, .chart-file-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -426,7 +432,7 @@ textarea { resize: vertical; line-height: 1.45; }
     margin: 0; font-size: 14px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   }
-  .top-strip, .sidebar, .mode-banner, .toast, .credit, .startup-loading,
+  .top-strip, .sidebar, .toast, .credit, .startup-loading,
   .library-dialog, .share-dialog, .confirm-dialog, .file-dialog {
     display: none !important;
   }
@@ -515,6 +521,7 @@ button[hidden] { display: none !important; }
 .library-dialog .chart-library { max-height: 320px; }
 .library-file { position: relative; cursor: pointer; }
 .library-file-meta { display: flex; align-items: center; gap: 3px; overflow: visible; }
+.library-file-meta .library-remember-checkbox { margin-left: auto; }
 .library-file-meta span { flex: none; }
 .library-remember-checkbox { width: 13px; height: 13px; margin: 0 1px; flex: none; cursor: pointer; accent-color: #0075ff; }
 .library-row-actions {

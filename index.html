@@ -177,7 +177,6 @@
           </div>
         </section>
       </div>
-      <div id="mode-banner" class="mode-banner" role="status" aria-live="polite" hidden></div>
 
       <section class="chart-card" aria-label="Seating chart">
         <h2 id="printed-title" class="printed-title"></h2>
@@ -313,8 +312,10 @@
     <h2 id="save-library-title">Create library</h2>
     <p class="mode-instructions">
       Create a new online library for this chart. You’ll get a private
-      library link — no login, no password. Anyone with the link can
-      open and change the library, and a lost link cannot be recovered.
+      magic link — no login, no password.
+      This magic link is permanent, unless you delete the library.
+      Anyone with the link can open and change the library, and a lost
+      link cannot be recovered.
     </p>
     <label class="field-label" for="library-name-input">Library name:</label>
     <input id="library-name-input" type="text" autocomplete="off" value="My charts">
@@ -325,8 +326,14 @@
   <dialog id="manage-library-dialog" class="confirm-dialog panel-dialog" aria-labelledby="manage-library-title">
     <button class="dialog-close" id="manage-library-close-button" type="button" aria-label="Close">×</button>
     <h2 id="manage-library-title">Edit library</h2>
-    <label class="field-label" for="library-manage-name-input">Library name:</label>
-    <input id="library-manage-name-input" type="text" autocomplete="off">
+    <span class="field-label" id="library-manage-name-label">Library name:</span>
+    <div class="library-manage-name-row">
+      <input id="library-manage-name-input" type="text" autocomplete="off"
+        aria-labelledby="library-manage-name-label" disabled>
+      <button id="library-manage-rename-button" type="button">Rename</button>
+      <button id="library-manage-name-save-button" type="button" hidden>Save</button>
+      <button id="library-manage-name-cancel-button" type="button" hidden>Cancel</button>
+    </div>
     <label class="field-label" for="library-link-input">Library link:</label>
     <div class="share-link-row">
       <input id="library-link-input" type="text" readonly spellcheck="false" autocomplete="off">
@@ -334,12 +341,12 @@
     </div>
     <div class="mode-instructions warning-row">
       <span class="warning-icon" aria-hidden="true">&#x26A0;&#xFE0E;</span>
-      <p>Anyone with this link can open and change your library. There is
-      no password and no way to recover a lost link, so keep it
-      somewhere safe, like a bookmark.</p>
+      <p>This magic link is permanent, unless you delete the library.
+      Anyone with it can open and change your library. There is no
+      password and no way to recover a lost link, so keep it somewhere
+      safe, like a bookmark.</p>
     </div>
     <p id="library-manage-error" class="inline-error" role="alert" hidden></p>
-    <button id="library-reset-button" class="wide-button" type="button">Get a new library link…</button>
     <button id="library-delete-button" class="wide-button danger-button" type="button">Delete library…</button>
   </dialog>
 
@@ -347,7 +354,8 @@
     <button class="dialog-close" id="bookmark-close-button" type="button" aria-label="Close">×</button>
     <h2 id="bookmark-title">Save your library link</h2>
     <p class="mode-instructions">
-      This link is the only way back into your library.
+      This magic link is permanent, unless you delete the library.
+      It is the only way back into your library.
       <strong class="unsaved">There is no password and no recovery if you lose it, so save it now.</strong>
     </p>
     <div class="share-link-row">
