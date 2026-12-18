@@ -83,6 +83,9 @@ textarea { resize: vertical; line-height: 1.45; }
 .green-hint, .inline-hint { color: #00a000; }
 .inline-hint { margin: 0 0 2px 22px; }
 .mode-instructions { margin: 10px 0; }
+.warning-row { display: flex; align-items: center; gap: 10px; }
+.warning-row p { margin: 0; }
+.warning-icon { font-size: 72px; line-height: 1; flex: none; color: #000; font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif; }
 
 /* Link-style controls, as on bgreco. */
 #add-row-button, #edit-colors-button, .back-link,
@@ -389,15 +392,18 @@ textarea { resize: vertical; line-height: 1.45; }
   text-align: left; font-family: "Times New Roman", Times, serif; font-size: 16px;
 }
 .chart-file:hover:not(:disabled) { background: #eeeeee; border-color: transparent; }
-.chart-file.selected { background: #0075ff; color: #fff; }
-.chart-file.selected:hover:not(:disabled) { background: #0075ff; }
+/* Pale blue-gray, deliberately unlike the saturated blue of a
+   checked native checkbox. */
+.chart-file.selected { background: #dbe4f0; color: #000; }
+.chart-file.selected:hover:not(:disabled) { background: #cfdbee; }
+.chart-file:focus-visible { outline: 2px solid #5b7fa6; outline-offset: -2px; }
 .chart-file-icon {
   flex: 0 0 auto; display: grid; place-items: center;
   width: 30px; height: 36px; border: 1px solid #c3cad9;
   background: #fff; color: #000;
   font-family: "Times New Roman", Times, serif; font-size: 17px;
 }
-.chart-file.selected .chart-file-icon { border-color: rgba(255,255,255,0.65); }
+.chart-file.selected .chart-file-icon { border-color: #93a9c4; }
 .chart-file-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .shared-live-box {
   flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
@@ -411,7 +417,7 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .chart-file-name { font-weight: 400; }
 .chart-file-meta { color: #444; font-size: 12px; }
-.chart-file.selected .chart-file-meta { color: rgba(255,255,255,0.85); }
+.chart-file.selected .chart-file-meta { color: #334155; }
 
 @media print {
   @page { size: landscape; margin: 0.35in; }
@@ -483,3 +489,51 @@ button[hidden] { display: none !important; }
 }
 .startup-loading[hidden] { display: none; }
 .startup-loading p { margin: 0; font-size: 18px; }
+
+/* Library switcher: anchored under the library-name button,
+   libraries left, charts right; stacks on phone widths. */
+.library-dialog {
+  position: fixed; margin: 0; padding: 12px; overflow-y: auto;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+}
+.library-dialog::backdrop { background: rgba(0, 0, 0, 0.15); }
+.library-panels {
+  display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 12px;
+  align-items: start;
+}
+.library-panel { min-width: 0; display: grid; gap: 8px; }
+.library-panel-actions { display: grid; gap: 6px; }
+.library-panel-actions button { width: 100%; margin: 0; padding: 4px 8px; }
+.library-charts-header {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+}
+.library-charts-header h3 {
+  margin: 0; font-size: 16px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.browsed-note { margin: 0; font-size: 14px; color: #444; }
+.library-dialog .chart-library { max-height: 320px; }
+.library-file { position: relative; cursor: pointer; }
+.library-file-meta { display: flex; align-items: center; gap: 3px; overflow: visible; }
+.library-file-meta span { flex: none; }
+.library-remember-checkbox { width: 13px; height: 13px; margin: 0 1px; flex: none; cursor: pointer; accent-color: #0075ff; }
+.library-row-actions {
+  position: absolute; right: 6px; top: 5px;
+  display: flex; gap: 4px; opacity: 0; pointer-events: none;
+}
+.library-file:hover .library-row-actions,
+.library-file:focus-within .library-row-actions,
+.library-file.selected .library-row-actions {
+  opacity: 1; pointer-events: auto;
+}
+.library-row-actions button {
+  padding: 1px 6px; font-size: 12px; white-space: nowrap;
+}
+/* Row actions show on hover, keyboard focus within the row, and
+   always on the selected (browsed) library — so on touch, tapping
+   a library selects it and its actions are right there. */
+.danger-button { color: #c00000; }
+@media (max-width: 640px) {
+  .library-panels { grid-template-columns: minmax(0, 1fr); }
+  .library-dialog .chart-library { max-height: 220px; }
+}

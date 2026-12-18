@@ -7,6 +7,7 @@
   const GUEST_SESSION_KEY = 'orchestra-seating-chart:guest-session';
   const GUEST_MIRROR_KEY = 'orchestra-seating-chart:guest-mirror';
   const LIBRARY_CACHE_KEY = 'orchestra-seating-chart:library-cache';
+  const LIBRARIES_CACHE_KEY = 'orchestra-seating-chart:libraries-cache';
   const COLLAB_SESSION_KEY = 'orchestra-seating-chart:collab-session';
   const STORE_ENDPOINT = '/.netlify/functions/seating-store';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -74,7 +75,16 @@
   // Storage mode: 'guest' (session-only charts), 'library' (opened
   // via a library link), or 'collab' (one shared chart).
   let appMode = 'guest';
-  let library = null; // { code, name, keep, baseUpdatedAt, entries: Map, dead, offline }
+  let library = null; // active: { code, name, keep, baseUpdatedAt, entries: Map, dead, offline }
+  // Every library known on this device, by code. The active one
+  // lives in state/savedCharts above; the rest are cache records
+  // { code, keep, baseUpdatedAt, payload, saved, dead } holding
+  // their charts as they stand, unsaved edits and baselines
+  // included, so switching never loses work.
+  let libraries = new Map();
+  let browsedLibraryCode = null; // library shown in the switcher
+  let browsedChartId = null;
+  let manageLibraryCode = null; // library Edit library… acts on
   let collabSession = null; // { id, key, baseUpdatedAt }
   let storageReady = false;
   let pendingSaveAfterOpen = false;
@@ -312,6 +322,26 @@
     return state.charts.some(chartDirty);
   }
 
+  // Dirty check for a chart in a non-active library record: its
+  // payload data against its saved baseline, canonically.
+  function recordChartDirty(record, item) {
+    const saved = record.saved && record.saved[item.id];
+    if (!saved) return true;
+    const chart = chartFromData(item.data, item.id);
+    if (!chart) return true;
+    try {
+      return canonicalChart(chart) !== canonicalChart(JSON.parse(saved));
+    } catch { return true; }
+  }
+  function recordDirty(record) {
+    if (library && record.code === library.code && appMode === 'library') return anyDirty();
+    return (record.payload.charts || []).some((item) => recordChartDirty(record, item));
+  }
+  function anyLibraryDirty() {
+    syncActiveRecord();
+    return [...libraries.values()].some(recordDirty);
+  }
+
   function updateSaveUi() {
     const dirty = isDirty();
     const otherDirty = state.charts.some((chart) => chart.id !== state.activeChartId && chartDirty(chart));
@@ -319,11 +349,12 @@
     elements.discardButton.disabled = !dirty;
     // Guest slot stays invisible until the first edit, then the
     // red line alone appears. Library/collaborator status covers
-    // this chart only; another dirty chart marks My library…
+    // this chart only; unsaved work anywhere marks the library
+    // name button with a red dot.
     const guest = appMode === 'guest';
     elements.saveStatus.textContent = !guest && dirty ? 'Unsaved changes' : '';
     elements.saveStatus.classList.toggle('unsaved', !guest && dirty);
-    elements.libraryUnsavedNote.hidden = !(appMode === 'library' && otherDirty);
+    elements.libraryUnsavedNote.hidden = !(appMode === 'library' && anyLibraryDirty());
     elements.guestCardNote.textContent = guest && dirty
       ? 'Export or sync to keep your unsaved changes.' : '';
     elements.guestCardNote.classList.toggle('unsaved', guest && dirty);
@@ -571,10 +602,13 @@
     elements.saveButton.hidden = appMode === 'guest';
     elements.discardButton.hidden = appMode === 'guest';
     elements.syncCard.hidden = appMode === 'collab';
-    const loadSave = appMode === 'guest' || dead;
-    elements.loadLibraryButton.hidden = !loadSave;
-    elements.saveLibraryButton.hidden = !loadSave;
-    elements.myLibraryLinkButton.hidden = !(appMode === 'library' && !dead);
+    elements.loadLibraryButton.hidden = appMode !== 'guest';
+    elements.saveLibraryButton.hidden = appMode !== 'guest';
+    if (appMode === 'library' && library) {
+      elements.libraryNameLabel.textContent = library.name;
+      elements.chartLibraryButton.setAttribute('aria-label',
+        `${library.name} library${anyLibraryDirty() ? ', unsaved changes' : ''}`);
+    }
     elements.getCollabLinkButton.disabled = appMode !== 'library' || dead;
     const shared = appMode === 'library' && !dead
       && library.entries.get(state.activeChartId)?.collab;
@@ -626,36 +660,151 @@
     }
   }
 
-  function renderMainControls(chart) {
-    elements.chartLibraryCount.textContent =
-      `${state.charts.length} chart${state.charts.length === 1 ? '' : 's'}`;
-    elements.chartLibrary.replaceChildren(...state.charts.map((item) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = `chart-file${item.id === chart.id ? ' selected' : ''}`;
-      row.dataset.chartId = item.id;
+
+  // ---- Library switcher (two panels) ----
+  // Browsing is not switching: the left list chooses which
+  // library's charts the right panel shows; opening a chart
+  // (double-click / Enter, or a click in the active library)
+  // is what switches. Unsaved work is preserved per library
+  // in its cache record either way.
+  function browsedRecord() {
+    syncActiveRecord();
+    return libraries.get(browsedLibraryCode)
+      || (library && libraries.get(library.code)) || null;
+  }
+  function browsedCharts(record) {
+    if (!record) return [];
+    if (appMode === 'library' && library && record.code === library.code) {
+      return state.charts.map((chart) => ({
+        chart,
+        collab: library.entries.get(chart.id)?.collab || null,
+        dirty: chartDirty(chart)
+      }));
+    }
+    return (record.payload.charts || []).map((item) => ({
+      chart: chartFromData(item.data, item.id),
+      collab: item.collab || null,
+      dirty: recordChartDirty(record, item)
+    })).filter((entry) => entry.chart);
+  }
+  function renderLibraryPanel() {
+    if (appMode !== 'library' || !library) return;
+    syncActiveRecord();
+    if (!libraries.has(browsedLibraryCode)) browsedLibraryCode = library.code;
+    const record = browsedRecord();
+    const charts = browsedCharts(record);
+    if (!charts.some((entry) => entry.chart.id === browsedChartId)) {
+      browsedChartId = record.code === library.code
+        ? state.activeChartId
+        : (record.payload.activeChartId && charts.some((e) => e.chart.id === record.payload.activeChartId)
+          ? record.payload.activeChartId : (charts[0] && charts[0].chart.id));
+    }
+    elements.libraryList.replaceChildren(...[...libraries.values()].map((item) => {
+      const row = document.createElement('div');
+      const isActive = item.code === library.code;
+      row.className = `chart-file library-file${item.code === browsedLibraryCode ? ' selected' : ''}`;
+      row.dataset.libraryCode = item.code;
+      row.tabIndex = 0;
       row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(item.id === chart.id));
-      row.title = item.title || 'Untitled chart';
-
-      const icon = document.createElement('span');
-      icon.className = 'chart-file-icon';
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = '𝄞';
-
+      row.setAttribute('aria-selected', String(item.code === browsedLibraryCode));
+      if (isActive) row.setAttribute('aria-current', 'true');
       const text = document.createElement('span');
       text.className = 'chart-file-text';
       const name = document.createElement('span');
       name.className = 'chart-file-name';
-      name.textContent = `${item.title || 'Untitled chart'}${chartDirty(item) ? ' •' : ''}`;
+      name.textContent = item.payload.name || 'My charts';
+      if (recordDirty(item)) {
+        const dot = document.createElement('span');
+        dot.className = 'unsaved';
+        dot.textContent = ' •';
+        name.append(dot);
+      }
+      const meta = document.createElement('span');
+      meta.className = 'chart-file-meta library-file-meta';
+      const count = (item.payload.charts || []).length;
+      const metaPrefix = document.createElement('span');
+      metaPrefix.textContent =
+        `${count} chart${count === 1 ? '' : 's'}${isActive ? ' · current' : ''} ·`;
+      meta.append(metaPrefix);
+      const remember = document.createElement('input');
+      remember.type = 'checkbox';
+      remember.className = 'library-remember-checkbox';
+      remember.checked = Boolean(item.keep);
+      remember.setAttribute('aria-label',
+        `remember in browser: ${item.payload.name || 'My charts'}`);
+      remember.addEventListener('click', (event) => event.stopPropagation());
+      remember.addEventListener('change', () => {
+        item.keep = remember.checked;
+        if (library && item.code === library.code) library.keep = remember.checked;
+        writeLibraryCache();
+        renderLibraryPanel();
+        const box = elements.libraryList
+          .querySelector(`[data-library-code="${item.code}"] .library-remember-checkbox`);
+        if (box) box.focus();
+        showToast(remember.checked
+          ? `“${item.payload.name || 'My charts'}” will be remembered in this browser.`
+          : `“${item.payload.name || 'My charts'}” will not be remembered in this browser.`);
+      });
+      const metaState = document.createElement('span');
+      metaState.textContent = 'remember in browser'
+        + (item.dead ? ' · link no longer works' : '');
+      meta.append(remember, metaState);
+      text.append(name, meta);
+      const actions = document.createElement('span');
+      actions.className = 'library-row-actions';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = '✎ Edit…';
+      edit.setAttribute('aria-label', `Edit library ${item.payload.name || 'My charts'}`);
+      edit.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openManageLibraryDialog(item.code);
+      });
+      actions.append(edit);
+      row.append(text, actions);
+      row.setAttribute('aria-label',
+        `${item.payload.name || 'My charts'}${isActive ? ', current library' : ''}${recordDirty(item) ? ', unsaved changes' : ''}${item.keep ? ', remember in browser' : ', do not remember in browser'}`);
+      row.addEventListener('click', () => {
+        browsedLibraryCode = item.code;
+        browsedChartId = null;
+        renderLibraryPanel();
+        const selected = elements.libraryList.querySelector('.library-file.selected');
+        if (selected) selected.focus();
+      });
+      return row;
+    }));
+    elements.browsedLibraryName.textContent = record.payload.name || 'My charts';
+    elements.chartLibraryCount.textContent =
+      `${charts.length} chart${charts.length === 1 ? '' : 's'}`;
+    elements.browsedLibraryNote.hidden = record.code === library.code;
+    elements.chartLibrary.replaceChildren(...charts.map(({ chart, collab, dirty }) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      // Nothing is shown selected in a browsed non-current
+      // library; browsedChartId still names the Duplicate/
+      // Delete target and the row Enter would open.
+      const showSelected = record.code === library.code
+        && chart.id === browsedChartId;
+      row.className = `chart-file${showSelected ? ' selected' : ''}`;
+      row.dataset.chartId = chart.id;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(showSelected));
+      row.title = chart.title || 'Untitled chart';
+      const icon = document.createElement('span');
+      icon.className = 'chart-file-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = '𝄞';
+      const text = document.createElement('span');
+      text.className = 'chart-file-text';
+      const name = document.createElement('span');
+      name.className = 'chart-file-name';
+      name.textContent = `${chart.title || 'Untitled chart'}${dirty ? ' •' : ''}`;
       const meta = document.createElement('span');
       meta.className = 'chart-file-meta';
-      const visible = Core.visibleChairCount(item);
-      const shared = appMode === 'library' && library.entries.get(item.id)?.collab;
-      meta.textContent = `${item.rows.length} rows · ${visible} chairs`;
+      meta.textContent = `${chart.rows.length} rows · ${Core.visibleChairCount(chart)} chairs`;
       text.append(name, meta);
       row.append(icon, text);
-      if (shared) {
+      if (collab) {
         const box = document.createElement('span');
         box.className = 'shared-live-box';
         const people = elements.getCollabLinkButton
@@ -664,15 +813,54 @@
         row.append(box);
       }
       row.setAttribute('aria-label',
-        `${item.title || 'Untitled chart'}${chartDirty(item) ? ', unsaved' : ''}${shared ? ', shared live' : ''}`);
-      row.addEventListener('click', () => selectChart(item.id));
-      row.addEventListener('dblclick', () => {
-        selectChart(item.id);
-        closeLibraryDialog();
+        `${chart.title || 'Untitled chart'}${dirty ? ', unsaved' : ''}${collab ? ', shared live' : ''}`);
+      row.addEventListener('click', () => {
+        browsedChartId = chart.id;
+        if (record.code === library.code) selectChart(chart.id);
+        else renderLibraryPanel();
+        const target = elements.chartLibrary
+          .querySelector(`[data-chart-id="${chart.id}"]`);
+        if (target) target.focus();
       });
+      row.addEventListener('dblclick', () => openBrowsedChart(chart.id));
       return row;
     }));
+  }
+  function openBrowsedChart(chartId) {
+    const record = browsedRecord();
+    if (!record) return;
+    if (record.code === library.code) {
+      selectChart(chartId);
+    } else {
+      switchLibrary(record.code, chartId);
+    }
+    closeLibraryDialog();
+  }
+  // Anchor the switcher under the library-name button, right
+  // edges aligned, clamped to the viewport; flip above the
+  // button when there is not room below.
+  function positionLibraryDialog() {
+    const dialog = elements.libraryDialog;
+    if (!dialog.open) return;
+    const button = elements.chartLibraryButton.getBoundingClientRect();
+    const width = Math.min(780, window.innerWidth - 16);
+    dialog.style.width = `${width}px`;
+    dialog.style.maxHeight = `${window.innerHeight - 16}px`;
+    const height = dialog.offsetHeight;
+    let left = Math.min(button.right - width, window.innerWidth - width - 8);
+    left = Math.max(8, left);
+    let top = button.bottom + 4;
+    if (top + height > window.innerHeight - 8 && button.top - height - 4 >= 8) {
+      top = button.top - height - 4;
+    }
+    top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+    dialog.style.left = `${left}px`;
+    dialog.style.top = `${top}px`;
+  }
+  window.addEventListener('resize', positionLibraryDialog);
 
+  function renderMainControls(chart) {
+    renderLibraryPanel();
     if (document.activeElement !== elements.chartTitle) elements.chartTitle.value = chart.title;
     if (document.activeElement !== elements.chartNotes) elements.chartNotes.value = chart.notes;
     elements.printedNotes.textContent = chart.notes;
@@ -1349,18 +1537,53 @@
     }
   }
 
+  // Arrow keys move within each panel; Enter opens the chart
+  // (switching libraries if needed). Tab reaches the row
+  // actions, which reveal on focus as they do on hover.
+  function panelArrowKeys(list, rowsSelector, onMove) {
+    list.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const rows = [...list.querySelectorAll(rowsSelector)];
+      const current = rows.indexOf(document.activeElement);
+      if (current === -1) return;
+      event.preventDefault();
+      const next = rows[Math.min(rows.length - 1, Math.max(0,
+        current + (event.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) onMove(next);
+    });
+  }
+  panelArrowKeys(elements.libraryList, '.library-file', (row) => {
+    browsedLibraryCode = row.dataset.libraryCode;
+    browsedChartId = null;
+    renderLibraryPanel();
+    const selected = elements.libraryList.querySelector('.library-file.selected');
+    if (selected) selected.focus();
+  });
+  panelArrowKeys(elements.chartLibrary, '.chart-file', (row) => {
+    browsedChartId = row.dataset.chartId;
+    const record = browsedRecord();
+    if (record && record.code === library.code) selectChart(row.dataset.chartId);
+    else renderLibraryPanel();
+    const target = elements.chartLibrary
+      .querySelector(`[data-chart-id="${row.dataset.chartId}"]`);
+    if (target) target.focus();
+  });
   elements.chartLibrary.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const rows = [...elements.chartLibrary.querySelectorAll('.chart-file')];
-    const current = rows.indexOf(document.activeElement);
-    if (current === -1) return;
-    event.preventDefault();
-    const next = rows[Math.min(rows.length - 1, Math.max(0,
-      current + (event.key === 'ArrowDown' ? 1 : -1)))];
-    if (next) {
-      selectChart(next.dataset.chartId);
-      const selected = elements.chartLibrary.querySelector('.chart-file.selected');
-      if (selected) selected.focus();
+    if (event.key !== 'Enter') return;
+    const row = document.activeElement;
+    if (row && row.dataset && row.dataset.chartId) {
+      event.preventDefault();
+      openBrowsedChart(row.dataset.chartId);
+    }
+  });
+  elements.libraryList.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const row = document.activeElement;
+    if (row && row.dataset && row.dataset.libraryCode) {
+      event.preventDefault();
+      const record = libraries.get(row.dataset.libraryCode);
+      if (record) openBrowsedChart(record.payload.activeChartId
+        || (record.payload.charts[0] && record.payload.charts[0].id));
     }
   });
 
@@ -1369,39 +1592,163 @@
   }
 
   elements.chartLibraryButton.addEventListener('click', () => {
+    browsedLibraryCode = library ? library.code : null;
+    browsedChartId = state.activeChartId;
     render();
     openDialog(elements.libraryDialog);
+    positionLibraryDialog();
     const selected = elements.chartLibrary.querySelector('.chart-file.selected');
     if (selected) selected.focus();
   });
   wireDialogClose(elements.libraryDialog, elements.libraryCloseButton, closeLibraryDialog);
+  elements.openAnotherLibraryButton.addEventListener('click', () => {
+    closeLibraryDialog();
+    openLoadLibraryDialog();
+  });
+  elements.createAnotherLibraryButton.addEventListener('click', () => {
+    closeLibraryDialog();
+    openSaveLibraryDialog();
+  });
 
+  // New/Duplicate/Delete act on the browsed library. In a
+  // non-active library they edit its record (unsaved, like any
+  // new chart) without switching; New opens the chart it made.
+  function addChartToBrowsed(chart, message) {
+    const record = browsedRecord();
+    if (!record) return;
+    if (record.code === library.code) {
+      replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, message);
+    } else {
+      record.payload.charts.push({
+        id: chart.id, data: Core.chartToBgrecoData(chart),
+        collab: null, collabUpdatedAt: null
+      });
+      writeLibraryCache();
+      render();
+      if (message) showToast(message);
+    }
+    browsedChartId = chart.id;
+    renderLibraryPanel();
+  }
   elements.newChartButton.addEventListener('click', () => {
-    let suffix = state.charts.length + 1;
-    while (state.charts.some((item) => item.title === `New Band/Orchestra Chart ${suffix}`)) suffix += 1;
+    const record = browsedRecord();
+    if (!record) return;
+    const titles = browsedCharts(record).map((entry) => entry.chart.title);
+    let suffix = titles.length + 1;
+    while (titles.includes(`New Band/Orchestra Chart ${suffix}`)) suffix += 1;
     const chart = createChart(`New Band/Orchestra Chart ${suffix}`);
-    replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, 'New chart created.');
-    if (elements.libraryDialog.open) closeLibraryDialog();
+    addChartToBrowsed(chart, 'New chart created.');
+    openBrowsedChart(chart.id);
     elements.chartTitle.focus();
     elements.chartTitle.select();
   });
 
   elements.duplicateChartButton.addEventListener('click', () => {
-    const chart = clone(activeChart());
+    const record = browsedRecord();
+    const source = browsedCharts(record).find((entry) => entry.chart.id === browsedChartId);
+    if (!source) return;
+    const chart = clone(source.chart);
     chart.id = makeId('chart');
     chart.title = `${chart.title || 'Untitled chart'} copy`;
-    replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, 'Chart duplicated.');
+    addChartToBrowsed(chart, 'Chart duplicated.');
   });
 
+  // PUT a non-active record's saved charts (deleting one chart
+  // from a browsed library persists immediately, as in the
+  // active library). Returns false if the user declines to
+  // overwrite a newer online version.
+  async function putRecordLibrary(record, excludeChartId) {
+    const charts = [];
+    for (const item of record.payload.charts || []) {
+      if (item.id === excludeChartId) continue;
+      const saved = record.saved && record.saved[item.id];
+      if (!saved) continue;
+      charts.push({
+        id: item.id,
+        data: Core.chartToBgrecoData(JSON.parse(saved)),
+        collab: item.collab || null,
+        collabUpdatedAt: item.collabUpdatedAt || null
+      });
+    }
+    const payloadObject = {
+      name: record.payload.name,
+      activeChartId: charts.some((c) => c.id === record.payload.activeChartId)
+        ? record.payload.activeChartId : (charts[0] && charts[0].id) || null,
+      charts
+    };
+    const { id, payload } = await encryptLibraryPayload(record.code, payloadObject);
+    try {
+      await storeRequest('library', id, 'PUT', {
+        payload, baseUpdatedAt: record.baseUpdatedAt, force: false
+      });
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      if (!(await confirmAction(
+        'There’s a newer online version of that library. Save anyway and overwrite it?',
+        { confirmLabel: 'Save anyway' }
+      ))) return false;
+      await storeRequest('library', id, 'PUT', {
+        payload, baseUpdatedAt: record.baseUpdatedAt, force: true
+      });
+    }
+    record.baseUpdatedAt = payload.updatedAt;
+    return true;
+  }
+
   elements.deleteChartButton.addEventListener('click', async () => {
-    const chart = activeChart();
-    const entry = appMode === 'library' ? library.entries.get(chart.id) : null;
-    const sharedNote = entry && entry.collab
+    const record = browsedRecord();
+    if (!record) return;
+    const source = browsedCharts(record).find((entry) => entry.chart.id === browsedChartId);
+    if (!source) return;
+    const chart = source.chart;
+    const sharedNote = source.collab
       ? ' This breaks its collaboration link for everyone.' : '';
     if (!(await confirmAction(`Delete “${chart.title}”?${sharedNote} This can be undone during this session.`,
       { confirmLabel: 'Delete' }))) return;
 
-    if (appMode === 'library' && (savedCharts.has(chart.id) || (entry && entry.collab))) {
+    if (record.code !== library.code) {
+      const wasSaved = Boolean(record.saved && record.saved[chart.id]);
+      if (wasSaved || source.collab) {
+        if (record.dead) {
+          showToast('That library link no longer works. Open your new library first.');
+          return;
+        }
+        try {
+          if (!(await putRecordLibrary(record, chart.id))) return;
+        } catch (error) {
+          console.warn('Delete chart in browsed library failed:', error);
+          showToast(serverErrorMessage(error,
+            'Could not delete on the server. Check your connection; the chart is unchanged.'));
+          return;
+        }
+        if (source.collab) {
+          await deleteCollabObject(source.collab).catch((error) => {
+            console.warn('Could not stop sharing deleted chart.', error);
+            showToast('Chart deleted, but its collaboration link may still work.');
+          });
+        }
+      }
+      record.payload.charts = record.payload.charts.filter((item) => item.id !== chart.id);
+      if (record.saved) delete record.saved[chart.id];
+      if (!record.payload.charts.length) {
+        const fresh = createChart('New Band/Orchestra Chart');
+        record.payload.charts.push({
+          id: fresh.id, data: Core.chartToBgrecoData(fresh),
+          collab: null, collabUpdatedAt: null
+        });
+        record.saved = record.saved || {};
+        record.saved[fresh.id] = JSON.stringify(fresh);
+      }
+      record.payload.activeChartId = record.payload.charts[0].id;
+      browsedChartId = record.payload.activeChartId;
+      writeLibraryCache();
+      render();
+      showToast('Chart deleted.');
+      return;
+    }
+
+    const entry = library.entries.get(chart.id);
+    if (savedCharts.has(chart.id) || (entry && entry.collab)) {
       // Deletion persists to the server immediately; if that fails,
       // keep the chart rather than diverge from the library.
       if (library.dead) {
@@ -1433,10 +1780,13 @@
       charts.push(fresh);
       savedCharts.set(fresh.id, JSON.stringify(fresh));
     }
-    const nextChart = charts[Math.min(deletedIndex, charts.length - 1)];
+    const nextChart = chart.id === state.activeChartId
+      ? charts[Math.min(deletedIndex, charts.length - 1)]
+      : charts.find((item) => item.id === state.activeChartId) || charts[0];
     savedCharts.delete(chart.id);
+    browsedChartId = nextChart.id;
     replaceState({ ...state, activeChartId: nextChart.id, charts }, 'Chart deleted.');
-    if (appMode === 'library') writeLibraryCache();
+    writeLibraryCache();
   });
 
   function beginTextEdit() {
@@ -2161,8 +2511,8 @@
   });
 
   // ---- Library cache ----
-  // The decrypted library plus its code, kept in local storage when
-  // "keep open on this device" is on, session storage when it is not.
+  // Decrypted libraries plus their codes: remembered ones in
+  // local storage, this-tab-only ones in session storage.
   function libraryPayloadObject({ includeActive = false, excludeChartId = null } = {}) {
     const charts = [];
     for (const chart of state.charts) {
@@ -2206,41 +2556,99 @@
     };
   }
 
-  function writeLibraryCache() {
-    if (!library) return;
-    const cache = JSON.stringify({
+  // Fold the active library's live state back into its record,
+  // so the map always holds every library as it stands.
+  function syncActiveRecord() {
+    if (appMode !== 'library' || !library) return;
+    libraries.set(library.code, {
       code: library.code,
       keep: library.keep,
       baseUpdatedAt: library.baseUpdatedAt,
       payload: libraryCachePayload(),
-      saved: Object.fromEntries(savedCharts)
+      saved: Object.fromEntries(savedCharts),
+      dead: Boolean(library.dead)
     });
-    try {
-      const kept = library.keep ? window.localStorage : window.sessionStorage;
-      const other = library.keep ? window.sessionStorage : window.localStorage;
-      kept.setItem(LIBRARY_CACHE_KEY, cache);
-      other.removeItem(LIBRARY_CACHE_KEY);
-    } catch (error) {
-      console.warn('Could not cache the library on this device.', error);
+  }
+  // Remembered libraries live in local storage, this-tab-only
+  // ones in session storage; each file also carries the active
+  // code so a reload returns to the library that was open.
+  function writeLibraryCache() {
+    syncActiveRecord();
+    const files = [
+      [window.localStorage, [...libraries.values()].filter((r) => r.keep)],
+      [window.sessionStorage, [...libraries.values()].filter((r) => !r.keep)]
+    ];
+    for (const [storage, records] of files) {
+      try {
+        if (!records.length && !(library && appMode === 'library')) {
+          storage.removeItem(LIBRARIES_CACHE_KEY);
+        } else {
+          storage.setItem(LIBRARIES_CACHE_KEY, JSON.stringify({
+            version: 2,
+            activeCode: appMode === 'library' && library ? library.code : null,
+            libraries: records
+          }));
+        }
+        storage.removeItem(LIBRARY_CACHE_KEY); // migrated below
+      } catch (error) {
+        console.warn('Could not cache libraries on this device.', error);
+      }
     }
   }
-
-  function readLibraryCache() {
-    for (const storage of [window.sessionStorage, window.localStorage]) {
+  function validRecord(record) {
+    return record && parseLibraryCode(record.code) && record.payload
+      && Array.isArray(record.payload.charts);
+  }
+  // Returns { records, activeCode }. Migrates the single-library
+  // cache from before multiple libraries: same code, keep flag,
+  // payload, and baselines become the one known library.
+  function readLibrariesCache() {
+    const records = new Map();
+    let activeCode = null;
+    let sessionActiveCode = null;
+    for (const [storage, isSession] of [[window.localStorage, false], [window.sessionStorage, true]]) {
       try {
-        const text = storage.getItem(LIBRARY_CACHE_KEY);
-        if (!text) continue;
-        const cache = JSON.parse(text);
-        if (cache && parseLibraryCode(cache.code) && cache.payload) return cache;
+        const text = storage.getItem(LIBRARIES_CACHE_KEY);
+        if (text) {
+          const file = JSON.parse(text);
+          for (const record of file.libraries || []) {
+            if (validRecord(record)) records.set(record.code, record);
+          }
+          if (file.activeCode) {
+            if (isSession) sessionActiveCode = file.activeCode;
+            else activeCode = file.activeCode;
+          }
+          continue;
+        }
+        const old = storage.getItem(LIBRARY_CACHE_KEY);
+        if (old) {
+          const cache = JSON.parse(old);
+          if (cache && parseLibraryCode(cache.code) && cache.payload) {
+            records.set(cache.code, {
+              code: cache.code,
+              keep: Boolean(cache.keep),
+              baseUpdatedAt: cache.baseUpdatedAt,
+              payload: cache.payload,
+              saved: cache.saved || {},
+              dead: false
+            });
+            if (isSession) sessionActiveCode = cache.code;
+            else activeCode = cache.code;
+          }
+        }
       } catch { /* try the other storage */ }
     }
-    return null;
+    // This tab's choice wins over the remembered one.
+    if (sessionActiveCode && records.has(sessionActiveCode)) activeCode = sessionActiveCode;
+    if (!records.has(activeCode)) activeCode = records.keys().next().value || null;
+    return { records, activeCode };
   }
-
   function clearLibraryCache() {
     try {
-      window.sessionStorage.removeItem(LIBRARY_CACHE_KEY);
-      window.localStorage.removeItem(LIBRARY_CACHE_KEY);
+      for (const storage of [window.sessionStorage, window.localStorage]) {
+        storage.removeItem(LIBRARIES_CACHE_KEY);
+        storage.removeItem(LIBRARY_CACHE_KEY);
+      }
     } catch { /* ignore */ }
   }
 
@@ -2400,6 +2808,7 @@
       const stale = latest.updatedAt !== target.baseUpdatedAt;
       if (!mutator(latest.payload)) {
         if (stale && library === target) library.changedElsewhere = true;
+        if (!stale && library !== target) target.baseUpdatedAt = latest.updatedAt;
         return true;
       }
       const { id, payload } = await encryptLibraryPayload(target.code, latest.payload);
@@ -2419,8 +2828,10 @@
           library.baseUpdatedAt = payload.updatedAt;
           library.changedElsewhere = false;
         }
-        writeLibraryCache();
+      } else if (!stale) {
+        target.baseUpdatedAt = payload.updatedAt;
       }
+      writeLibraryCache();
       return true;
     }
     const error = new Error('Library kept changing on the server.');
@@ -2467,10 +2878,92 @@
     }
   }
 
+  // Make a known library record the active one. The outgoing
+  // library is folded into its record first, unsaved edits and
+  // baselines included; nothing prompts, nothing is lost.
+  function activateRecord(record, chartId = null) {
+    syncActiveRecord();
+    appMode = 'library';
+    collabSession = null;
+    clearCollabSession();
+    clearGuestStorage();
+    library = {
+      code: record.code,
+      name: record.payload.name || 'My charts',
+      keep: Boolean(record.keep),
+      baseUpdatedAt: record.baseUpdatedAt,
+      entries: new Map(),
+      dead: Boolean(record.dead),
+      offline: false,
+      changedElsewhere: false
+    };
+    applyLibraryPayload(record.payload, {
+      keepActiveId: chartId,
+      savedBaselines: record.saved || null
+    });
+    browsedLibraryCode = record.code;
+    browsedChartId = state.activeChartId;
+    writeLibraryCache();
+    render();
+    const entry = library.entries.get(state.activeChartId);
+    if (entry && entry.collab && !library.dead) {
+      refreshSharedChart(state.activeChartId).catch(() => {});
+    }
+  }
+  function switchLibrary(code, chartId = null) {
+    const record = libraries.get(code);
+    if (!record) return;
+    if (appMode === 'library' && library && library.code === code) {
+      if (chartId) selectChart(chartId);
+      return;
+    }
+    activateRecord(record, chartId);
+    refreshCachedLibrary().catch(() => {});
+  }
+  // After the active library is deleted: fall back
+  // to another known library, or a fresh guest session.
+  function leaveActiveLibrary() {
+    const next = [...libraries.values()][0];
+    if (next) {
+      library = null; // do not fold the removed library back in
+      activateRecord(next);
+      return;
+    }
+    clearGuestStorage();
+    clearCollabSession();
+    library = null;
+    collabSession = null;
+    appMode = 'guest';
+    state = defaultState();
+    savedCharts = savedMap(state.charts);
+    browsedLibraryCode = null;
+    browsedChartId = null;
+    clearHistory();
+    resetMode();
+    writeLibraryCache();
+    render();
+  }
   async function openLibrary(code, { keep, merge = true } = {}) {
+    syncActiveRecord();
     const mergeCharts = merge ? guestChartsToMerge() : [];
     const guestActiveId = mergeCharts.length ? state.activeChartId : null;
+    const deadCode = appMode === 'library' && library && library.dead
+      ? library.code : null;
+    // Already known on this device: switch to it, keeping its
+    // unsaved work, instead of fetching a second copy. The
+    // Remember choice still applies.
+    const known = libraries.get(code);
+    if (known && !mergeCharts.length) {
+      known.keep = Boolean(keep);
+      activateRecord(known);
+      refreshCachedLibrary().catch(() => {});
+      return [];
+    }
     const { payload, updatedAt } = await fetchLibrary(code);
+    // Unsaved work in a known copy survives a re-open: merge the
+    // server payload under the cached charts when baselines say
+    // this device has edits the server has not seen.
+    const cached = known && recordDirty(known) ? known : null;
     appMode = 'library';
     collabSession = null;
     clearCollabSession();
@@ -2478,27 +2971,52 @@
       code, name: payload.name || 'My charts', keep: Boolean(keep),
       baseUpdatedAt: updatedAt, entries: new Map(), dead: false, offline: false
     };
-    const mergedIds = applyLibraryPayload(payload, {
-      mergeCharts,
-      keepActiveId: guestActiveId
-    });
+    let mergedIds = [];
+    if (cached) {
+      library.baseUpdatedAt = cached.baseUpdatedAt;
+      applyLibraryPayload(cached.payload, {
+        mergeCharts,
+        keepActiveId: guestActiveId,
+        savedBaselines: cached.saved || null
+      });
+      mergedIds = mergeCharts.map((chart) => chart.id);
+      if (updatedAt !== cached.baseUpdatedAt) library.changedElsewhere = true;
+    } else {
+      mergedIds = applyLibraryPayload(payload, {
+        mergeCharts,
+        keepActiveId: guestActiveId
+      });
+    }
+    if (deadCode && deadCode !== code) libraries.delete(deadCode);
     clearGuestStorage();
+    browsedLibraryCode = code;
+    browsedChartId = state.activeChartId;
     writeLibraryCache();
     render();
     return mergedIds;
   }
 
-  async function createLibrary(name, keep) {
+  // Creating from a guest session (or a dead library) carries
+  // the current charts in; creating another from a healthy
+  // library starts fresh and leaves that library untouched.
+  async function createLibrary(name) {
+    syncActiveRecord();
     const code = randomCode();
-    const charts = state.charts.map((chart) => clone(chart));
+    const carry = appMode === 'guest' || (library && library.dead);
+    const charts = carry
+      ? state.charts.map((chart) => clone(chart))
+      : [createChart('New Band/Orchestra Chart')];
     const previous = { appMode, library, state, savedCharts };
+    const deadCode = appMode === 'library' && library && library.dead
+      ? library.code : null;
     appMode = 'library';
     library = {
-      code, name: name || 'My charts', keep: Boolean(keep),
+      code, name: name || 'My charts', keep: true,
       baseUpdatedAt: null, entries: new Map(), dead: false, offline: false
     };
     savedCharts = savedMap(charts);
-    state = { activeChartId: state.activeChartId, charts };
+    state = { activeChartId: charts[0].id, charts };
+    if (carry && previous.state) state.activeChartId = previous.state.activeChartId;
     try {
       await putLibrary({ includeActive: true, force: true });
     } catch (error) {
@@ -2508,26 +3026,15 @@
       savedCharts = previous.savedCharts;
       throw error;
     }
+    if (deadCode) libraries.delete(deadCode);
     collabSession = null;
     clearCollabSession();
     clearGuestStorage();
+    browsedLibraryCode = code;
+    browsedChartId = state.activeChartId;
     writeLibraryCache();
     render();
     return code;
-  }
-
-  function forgetLibrary() {
-    clearLibraryCache();
-    clearGuestStorage();
-    clearCollabSession();
-    library = null;
-    collabSession = null;
-    appMode = 'guest';
-    state = defaultState();
-    savedCharts = savedMap(state.charts);
-    clearHistory();
-    resetMode();
-    render();
   }
 
   // ---- Collaboration links ----
@@ -2718,11 +3225,16 @@
   // shared chart's link id and key. No server call; on another
   // device the owner is indistinguishable from a collaborator.
   function findOwnerLibrary(id, keyValue) {
-    const cache = readLibraryCache();
-    if (!cache) return null;
-    const item = (cache.payload.charts || []).find((chartItem) => chartItem.collab
-      && chartItem.collab.id === id && chartItem.collab.key === keyValue);
-    return item ? { cache, chartId: item.id } : null;
+    // Search every library known on this device, re-reading the
+    // cache: another tab may have updated it since this tab
+    // opened the link, unsaved library charts included.
+    const { records } = readLibrariesCache();
+    for (const record of records.values()) {
+      const item = (record.payload.charts || []).find((chartItem) => chartItem.collab
+        && chartItem.collab.id === id && chartItem.collab.key === keyValue);
+      if (item) return { record, chartId: item.id };
+    }
+    return null;
   }
 
   async function openOwnLibrary() {
@@ -2737,29 +3249,16 @@
         if (isDirty()) return; // save failed or was declined
       }
     }
-    // Re-read the cache: another tab may have updated it since
-    // this tab opened the link, unsaved library charts included.
     const owner = findOwnerLibrary(collabSession.id, collabSession.key);
     if (!owner) {
       showToast('Your library is no longer on this device.');
       return;
     }
-    const { cache, chartId } = owner;
-    appMode = 'library';
-    library = {
-      code: cache.code, name: cache.payload.name || 'My charts',
-      keep: Boolean(cache.keep), baseUpdatedAt: cache.baseUpdatedAt,
-      entries: new Map(), dead: false, offline: false
-    };
-    collabSession = null;
+    // Adopt the re-read records (another tab may have added a
+    // library or unsaved work), then switch to the owner's.
+    libraries = readLibrariesCache().records;
     clearCollabSession();
-    applyLibraryPayload(cache.payload, {
-      keepActiveId: chartId,
-      savedBaselines: cache.saved || null
-    });
-    writeLibraryCache();
-    render();
-    refreshSharedChart(chartId).catch(() => {});
+    activateRecord(libraries.get(owner.record.code) || owner.record, owner.chartId);
   }
 
   async function openCollabChart(id, keyValue) {
@@ -2869,18 +3368,24 @@
   function openSaveLibraryDialog() {
     showSaveLibraryError('');
     elements.libraryNameInput.value = 'My charts';
-    elements.saveLibraryKeepCheckbox.checked = true;
     if (!elements.saveLibraryDialog.open) openDialog(elements.saveLibraryDialog);
     elements.libraryNameInput.focus();
     elements.libraryNameInput.select();
   }
 
-  function openManageLibraryDialog() {
+  function openManageLibraryDialog(code) {
+    syncActiveRecord();
+    const record = libraries.get(code || (library && library.code));
+    if (!record) return;
+    manageLibraryCode = record.code;
     showLibraryManageError('');
-    elements.libraryManageNameInput.value = library.name;
-    elements.libraryLinkInput.value = libraryLink(library.code);
-    elements.libraryManageKeepCheckbox.checked = library.keep;
+    elements.libraryManageNameInput.value = record.payload.name || 'My charts';
+    elements.libraryLinkInput.value = libraryLink(record.code);
     if (!elements.manageLibraryDialog.open) openDialog(elements.manageLibraryDialog);
+  }
+  function manageRecord() {
+    syncActiveRecord();
+    return libraries.get(manageLibraryCode) || null;
   }
 
   function showBookmarkStep(code) {
@@ -2901,7 +3406,6 @@
 
   elements.loadLibraryButton.addEventListener('click', openLoadLibraryDialog);
   elements.saveLibraryButton.addEventListener('click', openSaveLibraryDialog);
-  elements.myLibraryLinkButton.addEventListener('click', openManageLibraryDialog);
   // Cancelling the open dialog cancels the save that was waiting
   // on it; the flag must not fire on a later, unrelated open.
   // Cleared synchronously here, not on the close event: that
@@ -2962,8 +3466,7 @@
     elements.libraryCreateConfirmButton.disabled = true;
     try {
       const code = await createLibrary(
-        elements.libraryNameInput.value.trim() || 'My charts',
-        elements.saveLibraryKeepCheckbox.checked
+        elements.libraryNameInput.value.trim() || 'My charts'
       );
       pendingSaveAfterOpen = false;
       showBookmarkStep(code);
@@ -2978,38 +3481,37 @@
   });
 
   elements.libraryManageNameInput.addEventListener('change', async () => {
+    const record = manageRecord();
+    if (!record) return;
     const name = elements.libraryManageNameInput.value.trim() || 'My charts';
-    if (name === library.name) return;
-    const target = library;
-    const previous = library.name;
-    library.name = name;
+    const previous = record.payload.name || 'My charts';
+    if (name === previous) return;
+    record.payload.name = name;
+    if (library && library.code === record.code) library.name = name;
+    writeLibraryCache();
     render();
     try {
       await mergeLibraryMetadata((serverPayload) => {
         if (serverPayload.name === name) return false;
         serverPayload.name = name;
         return true;
-      }, target);
-      if (library === target) showToast('Library name saved.');
+      }, record);
+      if (libraries.has(record.code)) showToast('Library name saved.');
     } catch (error) {
-      if (library !== target) return; // forgotten/deleted meanwhile
-      library.name = previous;
+      if (!libraries.has(record.code)) return; // forgotten/deleted meanwhile
+      record.payload.name = previous;
+      if (library && library.code === record.code) library.name = previous;
       elements.libraryManageNameInput.value = previous;
+      writeLibraryCache();
       render();
       showLibraryManageError(serverErrorMessage(error, 'Could not save the name. Check your connection.'));
     }
   });
 
-  elements.libraryManageKeepCheckbox.addEventListener('change', () => {
-    library.keep = elements.libraryManageKeepCheckbox.checked;
-    writeLibraryCache();
-    showToast(library.keep
-      ? 'Your library will stay open on this device.'
-      : 'Your library will be forgotten on this device when the tab closes.');
-  });
-
   elements.libraryResetButton.addEventListener('click', async () => {
-    if (anyDirty()) {
+    const record = manageRecord();
+    if (!record) return;
+    if (recordDirty(record)) {
       showLibraryManageError('Save your changes first, then get a new library link.');
       return;
     }
@@ -3018,25 +3520,50 @@
       { confirmLabel: 'Get a new link' }
     ))) return;
     elements.libraryResetButton.disabled = true;
-    const oldCode = library.code;
+    const oldCode = record.code;
     const newCode = randomCode();
     try {
       const latest = await fetchLibrary(oldCode);
-      if (latest.updatedAt !== library.baseUpdatedAt) {
-        library.changedElsewhere = true;
-        render();
+      if (latest.updatedAt !== record.baseUpdatedAt) {
+        if (library && library.code === oldCode) {
+          library.changedElsewhere = true;
+          render();
+        }
         showLibraryManageError('There is a newer online version of your library. Use the online version first, then get a new link.');
         return;
       }
       // Upload and verify the new copy before deleting the old one,
-      // so a failure leaves the old link working.
-      await putLibrary({ code: newCode, force: true });
+      // so a failure leaves the old link working. The payload is
+      // the saved charts only, exactly as the server holds them.
+      const payloadObject = {
+        name: record.payload.name,
+        activeChartId: record.payload.activeChartId,
+        charts: (record.payload.charts || [])
+          .filter((item) => record.saved && record.saved[item.id])
+          .map((item) => ({
+            id: item.id,
+            data: Core.chartToBgrecoData(JSON.parse(record.saved[item.id])),
+            collab: item.collab || null,
+            collabUpdatedAt: item.collabUpdatedAt || null
+          }))
+      };
+      const { id: newId, payload } = await encryptLibraryPayload(newCode, payloadObject);
+      await storeRequest('library', newId, 'PUT', { payload, baseUpdatedAt: null, force: true });
       const verified = await fetchLibrary(newCode);
       const { id: oldId } = await libraryIdAndKey(oldCode);
       await storeRequest('library', oldId, 'DELETE');
-      library.code = newCode;
-      library.baseUpdatedAt = verified.updatedAt;
-      library.dead = false;
+      libraries.delete(oldCode);
+      record.code = newCode;
+      record.baseUpdatedAt = verified.updatedAt;
+      record.dead = false;
+      libraries.set(newCode, record);
+      if (library && library.code === oldCode) {
+        library.code = newCode;
+        library.baseUpdatedAt = verified.updatedAt;
+        library.dead = false;
+      }
+      if (browsedLibraryCode === oldCode) browsedLibraryCode = newCode;
+      manageLibraryCode = newCode;
       writeLibraryCache();
       render();
       showBookmarkStep(newCode);
@@ -3048,28 +3575,20 @@
     }
   });
 
-  elements.libraryForgetButton.addEventListener('click', async () => {
-    if (!(await confirmAction(
-      'Forget this library on this device? The cached copy and link are wiped here; the library itself stays on the server.',
-      { confirmLabel: 'Forget' }
-    ))) return;
-    closeDialog(elements.manageLibraryDialog);
-    if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
-    forgetLibrary();
-    showToast('Library forgotten on this device. Open library… to open it again.');
-  });
-
   elements.libraryDeleteButton.addEventListener('click', async () => {
-    const chartCount = state.charts.length;
-    const collabs = [...library.entries.values()]
-      .map((entry) => entry.collab)
+    const record = manageRecord();
+    if (!record) return;
+    const name = record.payload.name || 'My charts';
+    const chartCount = (record.payload.charts || []).length;
+    const collabs = (record.payload.charts || [])
+      .map((item) => item.collab)
       .filter(Boolean);
     const collabClause = collabs.length
       ? `, and ${collabs.length} collaboration link${collabs.length === 1 ? '' : 's'} will stop working`
       : '';
-    const dirtyClause = anyDirty() ? 'Unsaved changes here will be lost too. ' : '';
+    const dirtyClause = recordDirty(record) ? 'Unsaved changes here will be lost too. ' : '';
     if (!(await confirmAction(
-      `Delete this library from the server? Its ${chartCount} chart${chartCount === 1 ? '' : 's'} will be gone for everyone with the library link${collabClause}. ${dirtyClause}This cannot be undone.`,
+      `Delete “${name}” from the server? Its ${chartCount} chart${chartCount === 1 ? '' : 's'} will be gone for everyone with the library link${collabClause}. ${dirtyClause}This cannot be undone.`,
       { confirmLabel: 'Delete library' }
     ))) return;
     elements.libraryDeleteButton.disabled = true;
@@ -3090,22 +3609,30 @@
         }
       }
       try {
-        const { id } = await libraryIdAndKey(library.code);
+        const { id } = await libraryIdAndKey(record.code);
         await storeRequest('library', id, 'DELETE');
       } catch (error) {
         console.warn('Delete library failed:', error);
         if (deletedCollabs) {
           const deletedIds = new Set(collabs.map((collab) => collab.id));
-          for (const entry of library.entries.values()) {
-            if (entry.collab && deletedIds.has(entry.collab.id)) {
-              entry.collab = null;
-              entry.collabUpdatedAt = null;
+          for (const item of record.payload.charts || []) {
+            if (item.collab && deletedIds.has(item.collab.id)) {
+              item.collab = null;
+              item.collabUpdatedAt = null;
+            }
+          }
+          if (library && library.code === record.code) {
+            for (const entry of library.entries.values()) {
+              if (entry.collab && deletedIds.has(entry.collab.id)) {
+                entry.collab = null;
+                entry.collabUpdatedAt = null;
+              }
             }
           }
           writeLibraryCache();
           render();
           await mergeLibraryMetadata(
-            (serverPayload) => clearCollabMetadata(serverPayload, deletedIds)
+            (serverPayload) => clearCollabMetadata(serverPayload, deletedIds), record
           ).catch((mergeError) => {
             console.warn('Could not clear collaboration metadata:', mergeError);
           });
@@ -3115,9 +3642,17 @@
           : 'Could not delete your library. It is still on the server; check your connection and try again.');
         return;
       }
+      const wasActive = appMode === 'library' && library && library.code === record.code;
+      libraries.delete(record.code);
+      if (browsedLibraryCode === record.code) browsedLibraryCode = null;
       closeDialog(elements.manageLibraryDialog);
-      if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
-      forgetLibrary();
+      if (wasActive) {
+        if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
+        leaveActiveLibrary();
+      } else {
+        writeLibraryCache();
+        render();
+      }
       showToast(failedCollabs
         ? 'Library deleted, but a collaboration link could not be deleted and may still work.'
         : 'Library deleted from the server.');
@@ -3202,15 +3737,21 @@
 
     // The guest chart loads first so opening a library can merge it.
     const recovered = restoreCollab ? false : loadGuestSession();
-    const cache = readLibraryCache();
-    if (cache && !libraryMatch && !collabMatch && !restoreCollab) {
+    const cachedLibraries = readLibrariesCache();
+    libraries = cachedLibraries.records;
+    if (libraries.size && !libraryMatch && !collabMatch && !restoreCollab) {
+      const record = libraries.get(cachedLibraries.activeCode)
+        || [...libraries.values()][0];
       appMode = 'library';
       library = {
-        code: cache.code, name: cache.payload.name || 'My charts',
-        keep: Boolean(cache.keep), baseUpdatedAt: cache.baseUpdatedAt,
-        entries: new Map(), dead: false, offline: false
+        code: record.code, name: record.payload.name || 'My charts',
+        keep: Boolean(record.keep), baseUpdatedAt: record.baseUpdatedAt,
+        entries: new Map(), dead: Boolean(record.dead), offline: false
       };
-      applyLibraryPayload(cache.payload, { savedBaselines: cache.saved || null });
+      applyLibraryPayload(record.payload, { savedBaselines: record.saved || null });
+      browsedLibraryCode = record.code;
+      browsedChartId = state.activeChartId;
+      writeLibraryCache(); // persist a migrated single-library cache
     }
     if (restoreCollab) {
       // Show the stored collaboration chart immediately; the
@@ -3254,10 +3795,14 @@
         return;
       }
       try {
-        // A pasted/opened link stays session-only until the user
-        // chooses to keep it on this device.
-        await openLibrary(code, { keep: false });
-        showToast('Library open for this session. Use My library… → Edit library… to keep it open on this device.');
+        // A direct link to a new library stays this-tab-only
+        // until it is opened with Remember checked; a library
+        // already known here keeps its remembered state.
+        const known = libraries.get(code);
+        await openLibrary(code, { keep: known ? known.keep : false });
+        if (!known || !known.keep) {
+          showToast('This library will not be remembered in this browser. Open another library… with remember in browser checked to keep it here.');
+        }
       } catch (error) {
         console.warn('Open library link failed:', error);
         showToast(error.status === 404 || error.status === 410
@@ -3358,7 +3903,10 @@
   });
 
   window.addEventListener('beforeunload', (event) => {
-    if (!anyDirty()) return;
+    syncActiveRecord();
+    const sessionDirty = [...libraries.values()]
+      .some((record) => !record.keep && recordDirty(record));
+    if (!anyDirty() && !sessionDirty) return;
     event.preventDefault();
     event.returnValue = '';
     if (appMode === 'guest') {

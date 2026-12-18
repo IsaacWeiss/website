@@ -170,7 +170,7 @@
         <section id="sync-card" class="strip-card sync-card" aria-label="Sync with server">
           <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span>Sync</span></div>
           <div class="strip-buttons">
-            <button id="chart-library-button" class="library-button" type="button" hidden>My library… <span id="library-unsaved-note" class="unsaved" hidden>(unsaved)</span></button>
+            <button id="chart-library-button" class="library-button" type="button" hidden aria-haspopup="dialog"><span id="library-name-label">My library</span> <span aria-hidden="true">▾</span> <span id="library-unsaved-note" class="unsaved" hidden aria-label="unsaved changes">•</span></button>
             <button id="load-library-button" type="button">Open library…</button>
             <button id="save-library-button" type="button">Create library…</button>
             <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><svg class="strip-icon people-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="get-collab-link-label">Share collaboration link…</span></button>
@@ -201,16 +201,30 @@
 
   <dialog id="library-dialog" class="library-dialog" aria-labelledby="library-dialog-title">
     <div class="library-dialog-header">
-      <h2 id="library-dialog-title">My library</h2>
-      <span id="chart-library-count"></span>
-      <button id="library-close-button" class="dialog-close" type="button" aria-label="Close library">×</button>
+      <h2 id="library-dialog-title">Libraries</h2>
+      <button id="library-close-button" class="dialog-close" type="button" aria-label="Close libraries">×</button>
     </div>
-    <div id="chart-library" class="chart-library" role="listbox" aria-label="My library"></div>
-    <div class="library-dialog-actions">
-      <button id="new-chart-button" type="button">New</button>
-      <button id="duplicate-chart-button" type="button">Duplicate</button>
-      <button id="delete-chart-button" type="button">Delete…</button>
-      <button id="my-library-link-button" style="margin-left:auto" type="button">Edit library…</button>
+    <div class="library-panels">
+      <section class="library-panel" aria-label="Libraries">
+        <div id="library-list" class="chart-library library-list" role="listbox" aria-label="Libraries"></div>
+        <div class="library-panel-actions">
+          <button id="open-another-library-button" type="button">Open another library…</button>
+          <button id="create-another-library-button" type="button">Create another library…</button>
+        </div>
+      </section>
+      <section class="library-panel" aria-label="Charts">
+        <div class="library-charts-header">
+          <h3 id="browsed-library-name"></h3>
+          <span id="chart-library-count"></span>
+        </div>
+        <p id="browsed-library-note" class="browsed-note" hidden>Browsing — open a chart to switch to this library.</p>
+        <div id="chart-library" class="chart-library" role="listbox" aria-label="Charts"></div>
+        <div class="library-dialog-actions">
+          <button id="new-chart-button" type="button">New</button>
+          <button id="duplicate-chart-button" type="button">Duplicate</button>
+          <button id="delete-chart-button" type="button">Delete…</button>
+        </div>
+      </section>
     </div>
   </dialog>
 
@@ -287,8 +301,9 @@
       placeholder="Paste your library link"></textarea>
     <label class="check-row">
       <input id="library-keep-checkbox" type="checkbox" checked>
-      <span>Keep my library open on this device</span>
+      <span>remember in browser</span>
     </label>
+    <p class="hint">Uncheck to not remember it in this browser.</p>
     <p id="library-link-error" class="inline-error" role="alert" hidden></p>
     <button id="library-open-button" class="wide-button" type="button">Open library</button>
   </dialog>
@@ -303,10 +318,6 @@
     </p>
     <label class="field-label" for="library-name-input">Library name:</label>
     <input id="library-name-input" type="text" autocomplete="off" value="My charts">
-    <label class="check-row">
-      <input id="save-library-keep-checkbox" type="checkbox" checked>
-      <span>Keep my library open on this device</span>
-    </label>
     <p id="save-library-error" class="inline-error" role="alert" hidden></p>
     <button id="library-create-confirm-button" class="wide-button" type="button">Create library</button>
   </dialog>
@@ -321,19 +332,15 @@
       <input id="library-link-input" type="text" readonly spellcheck="false" autocomplete="off">
       <button id="library-link-copy-button" type="button">Copy</button>
     </div>
-    <p class="mode-instructions">
-      Anyone with this link can open and change your library. There is
+    <div class="mode-instructions warning-row">
+      <span class="warning-icon" aria-hidden="true">&#x26A0;&#xFE0E;</span>
+      <p>Anyone with this link can open and change your library. There is
       no password and no way to recover a lost link, so keep it
-      somewhere safe, like a bookmark.
-    </p>
-    <label class="check-row">
-      <input id="library-manage-keep-checkbox" type="checkbox">
-      <span>Keep my library open on this device</span>
-    </label>
+      somewhere safe, like a bookmark.</p>
+    </div>
     <p id="library-manage-error" class="inline-error" role="alert" hidden></p>
     <button id="library-reset-button" class="wide-button" type="button">Get a new library link…</button>
-    <button id="library-forget-button" class="wide-button" type="button">Forget this library on this device</button>
-    <button id="library-delete-button" class="wide-button" type="button">Delete library…</button>
+    <button id="library-delete-button" class="wide-button danger-button" type="button">Delete library…</button>
   </dialog>
 
   <dialog id="bookmark-dialog" class="confirm-dialog panel-dialog" aria-labelledby="bookmark-title">
