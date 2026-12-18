@@ -10,7 +10,7 @@ button, input, select, textarea { font: inherit; }
 button {
   border: 1px solid #767676; border-radius: 3px; background: #efefef; color: #000;
   padding: 1px 8px; cursor: pointer;
-  font-family: Arial, Helvetica, sans-serif; font-size: 13px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 13px;
 }
 button:hover:not(:disabled) { background: #e5e5e5; }
 button:disabled { cursor: not-allowed; opacity: 0.45; }
@@ -21,32 +21,48 @@ button:focus-visible, input:focus, select:focus, textarea:focus {
 input, select, textarea {
   width: 100%; border: 1px solid #767676; border-radius: 2px;
   background: #fff; color: #000; padding: 1px 3px;
-  font-family: Arial, Helvetica, sans-serif; font-size: 13px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 13px;
 }
 textarea { resize: vertical; line-height: 1.45; }
 
 .app-shell {
-  display: grid; grid-template-columns: 300px minmax(640px, 1fr);
+  display: grid; grid-template-columns: 260px minmax(640px, 1fr);
   gap: 64px; min-height: 0;
 }
+@media (max-width: 1280px) {
+  .app-shell { grid-template-columns: 260px minmax(0, 1fr); gap: 32px; }
+}
 @media (max-width: 1010px) {
+  /* Stacked: the whole sidebar (Import, editing controls,
+     credit) comes first at its usual width, then the main
+     column with the strip, chart, and notes. */
   .app-shell { grid-template-columns: 1fr; gap: 16px; }
+  .sidebar { width: min(260px, 100%); }
+  .main { min-width: 0; }
 }
 .main { min-width: 0; }
-.main-header {
-  display: flex; align-items: center; justify-content: flex-start;
-  gap: 16px; margin-bottom: 4px;
+.unsaved { color: #c00000; font-weight: 700; }
+.controls-slot {
+  position: relative;
+  /* Shrinks with the cards as the window narrows; never wider
+     than its 1366px-mock width. */
+  min-width: 160px; padding: 4px 2px;
+  display: flex; flex-direction: column; justify-content: center; gap: 4px;
 }
-.undo-redo { display: flex; align-items: center; gap: 6px; }
-.undo-redo #save-button, .undo-redo #discard-button { height: 24px; }
-#save-status.unsaved { color: #c00000; font-weight: 700; }
+.controls-slot.guest-slot { min-width: 0; }
+.controls-slot.guest-slot .slot-save-row { display: none; }
+.controls-slot.guest-slot .slot-row { flex: 1; }
+.slot-row { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.slot-status { flex: 1; min-width: 0; align-self: center; font-size: 16px; line-height: 1.15; }
+#save-status { overflow-wrap: break-word; }
+.slot-save-row button { flex: 1 1 0; min-width: 0; height: 24px; white-space: nowrap; overflow: hidden; }
+.guest-note { position: absolute; left: 74px; right: 2px; top: 50%; transform: translateY(-50%); line-height: 1.3; }
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 24px; padding: 0; border-radius: 3px;
 }
 .icon-button svg { width: 16px; height: 16px; }
 .icon-button:disabled { opacity: 0.38; }
-.mode-banner { color: #000; line-height: 1.45; }
 
 .section-block { margin-bottom: 12px; }
 .section-heading {
@@ -65,6 +81,9 @@ textarea { resize: vertical; line-height: 1.45; }
 .green-hint, .inline-hint { color: #00a000; }
 .inline-hint { margin: 0 0 2px 22px; }
 .mode-instructions { margin: 10px 0; }
+.warning-row { display: flex; align-items: center; gap: 10px; }
+.warning-row p { margin: 0; }
+.warning-icon { font-size: 72px; line-height: 1; flex: none; color: #000; font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif; }
 
 /* Link-style controls, as on bgreco. */
 #add-row-button, #edit-colors-button, .back-link,
@@ -78,21 +97,143 @@ textarea { resize: vertical; line-height: 1.45; }
 .row-control .remove-row-button:hover:not(:disabled) { background: transparent; }
 .back-link { margin: 0 0 16px; }
 
-/* Library/load/save buttons: native-looking, two per row,
-   Chart library full width on top. */
-.library-button, .library-file-buttons button {
-  border: 1px solid #767676; border-radius: 3px; background: #efefef;
-  color: #000; padding: 2px 8px; text-align: center;
+/* Import sits at the top of the sidebar. The strip lives in
+   the main column: controls slot at the left, Export and Sync
+   capped at the right, whitespace (or the banner) between.
+   Cards are an icon rail with a small label, then buttons in
+   two rows; labels never wrap or clip, cards shrink instead. */
+.top-strip {
+  position: relative; display: grid; gap: 6px;
+  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+  margin-bottom: 8px; align-items: stretch;
+}
+.top-strip:has(> .guest-slot) {
+  grid-template-columns: minmax(0, 354px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+}
+@media (min-width: 1300px) {
+  /* Wide enough that the guest note fits on one line: the slot
+     widens into the whitespace (cards shrink a little below
+     1366px) instead of wrapping the note to two lines. Only
+     while dirty, and not when the banner needs the whitespace. */
+  .top-strip:has(> .guest-slot .guest-note.unsaved):not(:has(> .app-banner:not([hidden]))) {
+    grid-template-columns: 444px minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+  }
+  .top-strip:has(> .guest-slot .guest-note.unsaved):not(:has(> .app-banner:not([hidden]))) .guest-note {
+    white-space: nowrap;
+  }
+}
+.top-strip.collab-strip {
+  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px);
+}
+.controls-slot { grid-column: 1; }
+.app-banner { grid-column: 2; }
+.export-card { grid-column: 3; }
+.sync-card { grid-column: 4; }
+#import-card { width: 100%; margin-bottom: 8px; }
+/* Import is a sidebar card, not part of the strip: its buttons
+   keep the sidebar's serif at full size at every width. */
+#import-card .strip-buttons button {
   font-family: "Times New Roman", Times, serif; font-size: 15px;
 }
-.library-button { display: block; width: 100%; margin: 0 0 4px; font-weight: 700; }
-.button-grid.library-file-buttons {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 0;
+.strip-card, .sidebar-card {
+  display: flex; gap: 6px; flex: 0 1 auto; min-width: 0;
+  padding: 6px; border: 1px solid #bbb; background: #f7f7f7;
 }
-.library-file-buttons #sync-button { grid-column: 1 / -1; }
-.library-file-buttons button { display: block; width: 100%; margin: 0; }
-.library-button:hover:not(:disabled), .library-file-buttons button:hover:not(:disabled) { background: #e2e2e2; }
-.library-button:active:not(:disabled), .library-file-buttons button:active:not(:disabled) { background: #d5d5d5; }
+.strip-rail {
+  flex: 0 0 42px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: 10px; line-height: 1.1;
+}
+.strip-rail .strip-icon { width: 16px; height: 16px; }
+/* Column caps are the card widths; tracks shrink as the main
+   column narrows, labels intact. */
+.strip-buttons { display: grid; gap: 4px; align-content: center; min-width: 0; }
+#import-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr); }
+/* Save data file… is the longer label, so it gets the wider
+   column; neither label needs to wrap as the card shrinks. */
+.export-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.sync-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+#share-snapshot-button, #make-copy-button,
+#chart-library-button, #get-collab-link-button { grid-column: 1 / -1; }
+.strip-buttons button {
+  min-width: 0; margin: 0; padding: 2px 6px;
+  text-align: center; white-space: nowrap; line-height: 1.15;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+}
+.strip-buttons button span { min-width: 0; overflow-wrap: break-word; }
+/* Only the strip's buttons shrink as the main column narrows;
+   the sidebar Import card is fixed-width and never does. */
+@media (max-width: 1340px) {
+  .top-strip .strip-buttons button { font-size: 12px; padding: 2px 4px; }
+}
+@media (max-width: 1240px) {
+  .top-strip .strip-buttons button { font-size: 11.5px; }
+}
+@media (max-width: 1180px) {
+  .top-strip .strip-buttons button { font-size: 11px; }
+}
+@media (max-width: 1150px) {
+  /* The share-nodes icon is decoration; dropping it buys label
+     room. The people icon stays: it carries the shared state. */
+  .top-strip .strip-buttons .share-icon { display: none; }
+  .slot-save-row button { padding: 1px 2px; }
+}
+.strip-buttons button[hidden] { display: none; }
+.strip-icon { width: 14px; height: 14px; flex: none; }
+/* The name truncates first; "(unsaved)" never does. */
+#library-name-label {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#library-unsaved-note { flex: none; }
+.library-button { font-weight: 700; }
+/* Sharing active: people icon and the banner's pale yellow, so
+   the button itself carries the state. */
+#get-collab-link-button .people-icon { display: none; }
+#get-collab-link-button.shared-active {
+  border-color: #d8b400; background: #fff8d6;
+}
+#get-collab-link-button.shared-active:hover:not(:disabled) { background: #ffefb0; }
+#get-collab-link-button.shared-active .share-icon { display: none; }
+#get-collab-link-button.shared-active .people-icon { display: block; }
+@media (max-width: 1280px) {
+  /* No room for the banner between slot and cards; it takes
+     its own row under the strip instead of squeezing them. */
+  .top-strip:not(.collab-strip) .app-banner {
+    grid-column: 1 / -1; grid-row: 2; max-width: 420px;
+  }
+}
+@media (max-width: 1150px) {
+  .top-strip.collab-strip .app-banner {
+    grid-column: 1 / -1; grid-row: 2; max-width: 420px;
+  }
+}
+@media (max-width: 1010px) {
+  #chart-svg { min-height: 0; }
+}
+@media (max-width: 700px) {
+  /* Proportional shrink would clip labels here; two columns
+     at capped widths instead: slot/Export, then Sync/banner. */
+  .top-strip, .top-strip:has(> .guest-slot), .top-strip.collab-strip {
+    grid-template-columns: minmax(0, 354px) minmax(0, 292px);
+    justify-content: space-between;
+  }
+  .controls-slot { grid-column: 1; grid-row: 1; max-width: 232px; }
+  .controls-slot.guest-slot { max-width: 354px; }
+  .export-card { grid-column: 2; grid-row: 1; }
+  .sync-card { grid-column: 2; grid-row: 2; }
+  .app-banner { grid-column: 1; grid-row: 2; }
+  .top-strip.collab-strip .app-banner { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 560px) {
+  .top-strip, .top-strip:has(> .guest-slot), .top-strip.collab-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .controls-slot, .controls-slot.guest-slot, .export-card,
+  .sync-card, .app-banner {
+    grid-column: 1; grid-row: auto; max-width: none;
+  }
+}
 
 .row-controls { display: grid; gap: 6px; }
 .row-control {
@@ -121,8 +262,8 @@ textarea { resize: vertical; line-height: 1.45; }
   width: 18px; height: 21px; border: 1px solid #767676; border-radius: 3px;
   background: #efefef; padding: 0; font-size: 13px; line-height: 1;
 }
-.stepper output { text-align: left; font-variant-numeric: tabular-nums; font-weight: 400; }
-.check-row { display: flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 400; }
+.stepper output { text-align: left; font-variant-numeric: tabular-nums; }
+.check-row { display: flex; align-items: center; gap: 5px; cursor: pointer; }
 .check-row input { width: 13px; height: 13px; margin: 0; accent-color: #0075ff; }
 .check-row.indented-more { margin-left: 22px; }
 
@@ -143,7 +284,7 @@ textarea { resize: vertical; line-height: 1.45; }
   display: grid; grid-template-columns: 72px 1fr; align-items: center;
   gap: 10px; margin-bottom: 14px;
 }
-.custom-color-row output { font-family: Arial, Helvetica, sans-serif; font-weight: 400; }
+.custom-color-row output { font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 13px; font-weight: 400; }
 .color-actions { margin-top: 8px; align-items: stretch; }
 .color-actions button { flex: 1; height: 24px; margin: 0; padding: 1px 8px; white-space: nowrap; }
 
@@ -156,6 +297,7 @@ textarea { resize: vertical; line-height: 1.45; }
   display: block; width: auto; max-width: 100%; height: auto; min-height: 420px;
   max-height: calc(100vh - 158px); margin: -52px auto -26px;
 }
+#chart-svg.oversized-chart { margin: 0 auto; }
 .row-line { fill: none; stroke: #000; stroke-width: 2; stroke-linecap: round; }
 .chair, .stand-target, .podium { cursor: pointer; outline: none; }
 .chair rect { stroke-width: 2; }
@@ -186,8 +328,14 @@ textarea { resize: vertical; line-height: 1.45; }
 .printed-notes { display: none; }
 
 .toast {
-  position: fixed; right: 8px; bottom: 8px; z-index: 20;
-  max-width: min(440px, calc(100vw - 44px));
+  position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(440px, calc(100% - 16px));
+  margin-left: auto;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: 4px 8px; border: 1px solid #000;
   background: #fff; color: #000;
   opacity: 0; pointer-events: none;
@@ -207,15 +355,15 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .library-dialog { width: min(560px, calc(100vw - 48px)); padding: 20px; }
 .share-dialog { width: min(560px, calc(100vw - 32px)); }
-.confirm-dialog { width: min(440px, calc(100vw - 32px)); }
-.panel-dialog { width: min(440px, calc(100vw - 32px)); }
+.confirm-dialog, .panel-dialog { width: min(440px, calc(100vw - 32px)); }
 .library-dialog::backdrop, .share-dialog::backdrop, .confirm-dialog::backdrop {
   background: rgba(0, 0, 0, 0.25);
 }
 .library-dialog-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .library-dialog-header h2 { margin: 0; font-size: 16px; }
 .library-dialog-header span { font-size: 16px; font-weight: 400; }
-.library-dialog-actions { display: flex; gap: 8px; margin-top: 14px; }
+.library-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.library-dialog-actions button { min-width: 0; overflow-wrap: break-word; }
 .library-dialog-spacer { flex: 1; }
 .dialog-close {
   margin-left: auto; border: 0; background: transparent; padding: 0 2px;
@@ -223,18 +371,23 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .dialog-close:hover:not(:disabled) { background: transparent; }
 .share-dialog .dialog-close, .panel-dialog .dialog-close { float: right; }
-.share-dialog h2, .file-dialog h2 { margin: 0 0 6px; font-size: 20px; }
+.panel-dialog h2, .share-dialog h2, .file-dialog h2 { margin: 0 0 6px; font-size: 20px; }
 .share-dialog .hint { margin: 0 0 10px; }
 .confirm-dialog p { margin: 0 0 6px; line-height: 1.35; }
 .share-link-row { display: flex; gap: 6px; }
 .share-link-row input { flex: 1; min-width: 0; }
 .share-link-row[hidden] { display: none; }
-#share-generate { display: block; width: 180px; margin: 8px 0; }
-#share-dialog .check-row { justify-content: flex-start; text-align: left; }
+.library-manage-name-row { display: flex; align-items: center; gap: 6px; }
+.library-manage-name-row input { flex: 1; min-width: 0; }
+.library-manage-name-row input:disabled { background: #eee; color: #666; }
+.library-manage-name-row button { flex: none; }
+.library-manage-name-row [hidden] { display: none; }
+#collab-generate { display: block; width: 180px; margin: 8px 0; }
+
 .panel-dialog .back-link { float: right; }
 .panel-dialog .wide-button { width: 100%; }
-.panel-dialog .button-grid { display: flex; gap: 6px; margin-top: 6px; }
-.panel-dialog .button-grid button { flex: 1; margin: 0; white-space: nowrap; }
+.panel-dialog .button-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.panel-dialog .button-grid button { flex: 1 1 110px; min-width: 0; margin: 0; overflow-wrap: break-word; }
 
 /* Chart library list */
 .chart-library {
@@ -247,22 +400,35 @@ textarea { resize: vertical; line-height: 1.45; }
   text-align: left; font-family: "Times New Roman", Times, serif; font-size: 16px;
 }
 .chart-file:hover:not(:disabled) { background: #eeeeee; border-color: transparent; }
-.chart-file.selected { background: #0075ff; color: #fff; }
-.chart-file.selected:hover:not(:disabled) { background: #0075ff; }
+div.chart-file { cursor: pointer; box-sizing: border-box; }
+/* Pale blue-gray, deliberately unlike the saturated blue of a
+   checked native checkbox. */
+.chart-file.selected { background: #dbe4f0; color: #000; }
+.chart-file.selected:hover:not(:disabled) { background: #cfdbee; }
+.chart-file:focus-visible { outline: 2px solid #5b7fa6; outline-offset: -2px; }
 .chart-file-icon {
   flex: 0 0 auto; display: grid; place-items: center;
   width: 30px; height: 36px; border: 1px solid #c3cad9;
   background: #fff; color: #000;
   font-family: "Times New Roman", Times, serif; font-size: 17px;
 }
-.chart-file.selected .chart-file-icon { border-color: rgba(255,255,255,0.65); }
-.chart-file-text { min-width: 0; display: grid; gap: 1px; }
+.chart-file.selected .chart-file-icon { border-color: #93a9c4; }
+.chart-file-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.shared-live-box {
+  flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border: 1px solid #d8b400; background: #fff8d6; color: #000;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 12px;
+  white-space: nowrap; cursor: pointer;
+}
+.shared-live-box:hover { background: #ffefb0; }
+.shared-live-box:focus-visible { outline: 2px solid #5b7fa6; outline-offset: 1px; }
+.shared-live-box .strip-icon { width: 14px; height: 14px; }
 .chart-file-name, .chart-file-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .chart-file-name { font-weight: 400; }
 .chart-file-meta { color: #444; font-size: 12px; }
-.chart-file.selected .chart-file-meta { color: rgba(255,255,255,0.85); }
+.chart-file.selected .chart-file-meta { color: #334155; }
 
 @media print {
   @page { size: landscape; margin: 0.35in; }
@@ -271,12 +437,12 @@ textarea { resize: vertical; line-height: 1.45; }
     margin: 0; font-size: 14px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   }
-  .sidebar, .main-header, .toast, .credit,
+  .top-strip, .sidebar, .toast, .credit, .startup-loading,
   .library-dialog, .share-dialog, .confirm-dialog, .file-dialog {
     display: none !important;
   }
   .app-shell { display: block; min-height: auto; background: #fff; }
-  .main { padding: 0; }
+  .main { display: block; padding: 0; }
   .chart-card { padding: 0; break-inside: avoid; }
   .printed-title {
     font-family: Georgia, "Times New Roman", serif;
@@ -302,4 +468,84 @@ textarea { resize: vertical; line-height: 1.45; }
   }
   .printed-notes { display: block; white-space: pre-wrap; line-height: 1.45; }
   .stand-legend.no-enabled-stands { display: none !important; }
+}
+
+/* The banner carries collaboration, dead-link,
+   changed-elsewhere, and offline states. It sits in the strip
+   whitespace, or on its own row when narrow. The guest slot
+   has no card at all: white space until the red line. */
+.app-banner {
+  /* Fills the strip whitespace between slot and cards. */
+  max-width: 420px; margin: 0 auto; width: 100%;
+  min-width: 0; padding: 6px 8px;
+  border: 1px solid #d8b400; background: #fff8d6; line-height: 1.3;
+}
+.sync-card[hidden], #import-card[hidden],
+.app-banner[hidden] { display: none; }
+.app-banner button {
+  border: 0; background: transparent; color: #0000ee; padding: 0;
+  font-family: "Times New Roman", Times, serif; font-size: 16px;
+  text-decoration: underline; cursor: pointer;
+}
+.app-banner button:hover:not(:disabled) { background: transparent; }
+.dialog-button-stack { display: grid; gap: 6px; margin-top: 10px; }
+.dialog-button-stack button { width: 100%; margin: 0; padding: 4px 8px; text-align: center; }
+#collab-stop-button { margin-top: 10px; }
+button[hidden] { display: none !important; }
+/* Neutral state while a startup link resolves; visible in the
+   static HTML so the guest default never flashes first. */
+.startup-loading {
+  position: fixed; inset: 0; z-index: 50; background: #fff;
+  display: grid; place-items: center;
+}
+.startup-loading[hidden] { display: none; }
+.startup-loading p { margin: 0; font-size: 18px; }
+
+/* Library switcher: anchored under the library-name button,
+   libraries left, charts right; stacks on phone widths. */
+.library-dialog {
+  position: fixed; margin: 0; padding: 12px; overflow-y: auto;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+}
+.library-dialog::backdrop { background: rgba(0, 0, 0, 0.15); }
+.library-panels {
+  display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 12px;
+  align-items: start;
+}
+.library-panel { min-width: 0; display: grid; gap: 8px; }
+.library-panel-actions { display: grid; gap: 6px; }
+.library-panel-actions button { width: 100%; margin: 0; padding: 4px 8px; }
+.library-charts-header {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+}
+.library-charts-header h3 {
+  margin: 0; font-size: 16px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.browsed-note { margin: 0; font-size: 14px; color: #444; }
+.library-dialog .chart-library { max-height: 320px; }
+.library-file { position: relative; cursor: pointer; }
+.library-file-meta { display: flex; align-items: center; gap: 3px; overflow: visible; }
+.library-file-meta .library-remember-checkbox { margin-left: auto; }
+.library-file-meta span { flex: none; }
+.library-remember-checkbox { width: 13px; height: 13px; margin: 0 1px; flex: none; cursor: pointer; accent-color: #0075ff; }
+.library-row-actions {
+  position: absolute; right: 6px; top: 5px;
+  display: flex; gap: 4px; opacity: 0; pointer-events: none;
+}
+.library-file:hover .library-row-actions,
+.library-file:focus-within .library-row-actions,
+.library-file.selected .library-row-actions {
+  opacity: 1; pointer-events: auto;
+}
+.library-row-actions button {
+  padding: 1px 6px; font-size: 12px; white-space: nowrap;
+}
+/* Row actions show on hover, keyboard focus within the row, and
+   always on the selected (browsed) library — so on touch, tapping
+   a library selects it and its actions are right there. */
+.danger-button { color: #c00000; }
+@media (max-width: 640px) {
+  .library-panels { grid-template-columns: minmax(0, 1fr); }
+  .library-dialog .chart-library { max-height: 220px; }
 }

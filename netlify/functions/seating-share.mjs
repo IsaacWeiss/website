@@ -2,23 +2,13 @@
 // The decryption key stays in the link fragment (#s=<id>.<key>), which
 // browsers never send to the server, so stored charts cannot be read here.
 import { getStore } from '@netlify/blobs';
+import { categoryFor, json, randomId, rateLimited } from './lib/shared.mjs';
 
 const MAX_BYTES = 1_000_000;
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
-  });
-}
-
-function randomId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
-  return [...bytes].map((byte) => ALPHABET[byte % ALPHABET.length]).join('');
-}
-
-export default async (request) => {
+export default async (request, context) => {
+  const limited = rateLimited(request, context, categoryFor(request.method));
+  if (limited) return limited;
   const store = getStore({ name: 'seating-chart-shares', consistency: 'strong' });
 
   if (request.method === 'POST') {
