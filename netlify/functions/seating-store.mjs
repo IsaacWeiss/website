@@ -88,6 +88,16 @@ export default async (request, context) => {
       return json({ error: 'bad payload' }, 400);
     }
     const existing = await store.get(key, { type: 'json' });
+    // A deleted library stays deleted: a stale tab saving over the
+    // tombstone (even forced, after a conflict prompt) must not
+    // resurrect the old link. Likewise a collaboration object is
+    // created only by POST, so a collaborator saving after sharing
+    // was stopped cannot recreate it without an owner hash. A new
+    // library is the one creation PUT: forced, with no base.
+    if (existing && existing.deleted) return json({ error: 'gone' }, 410);
+    if (!existing && !(kind === 'library' && body.force && !body.baseUpdatedAt)) {
+      return json({ error: 'not found' }, 404);
+    }
     if (existing && !body.force && existing.updatedAt !== body.baseUpdatedAt) {
       return json({ error: 'conflict', updatedAt: existing.updatedAt }, 409);
     }
