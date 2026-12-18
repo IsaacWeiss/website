@@ -376,7 +376,14 @@
       state.charts = state.charts.map((item) => item.id === chart.id ? JSON.parse(saved) : item);
     } else {
       state.charts = state.charts.filter((item) => item.id !== chart.id);
-      if (!state.charts.length) state.charts.push(createChart('New Band/Orchestra Chart'));
+      if (!state.charts.length) {
+        // The fresh default replacing the last chart starts clean:
+        // without a baseline it would read as unsaved forever,
+        // and reverting it would just mint another dirty default.
+        const fresh = createChart('New Band/Orchestra Chart');
+        state.charts.push(fresh);
+        savedCharts.set(fresh.id, JSON.stringify(fresh));
+      }
       state.activeChartId = state.charts[0].id;
     }
     clearHistory();
@@ -554,6 +561,7 @@
     elements.shareSnapshotButton.hidden = appMode === 'collab';
     elements.importCard.hidden = appMode === 'collab';
     elements.controlsSlot.classList.toggle('guest-slot', appMode === 'guest');
+    elements.topStrip.classList.toggle('collab-strip', appMode === 'collab');
     // Guests preserve work via Export or Sync directly; a Save
     // button would only open a menu of those same options.
     // Ctrl/Cmd+S still opens that dialog as a keyboard courtesy.
@@ -644,10 +652,19 @@
       meta.className = 'chart-file-meta';
       const visible = Core.visibleChairCount(item);
       const shared = appMode === 'library' && library.entries.get(item.id)?.collab;
-      meta.textContent =
-        `${item.rows.length} rows · ${visible} chairs${shared ? ' · shared live' : ''}`;
+      meta.textContent = `${item.rows.length} rows · ${visible} chairs`;
       text.append(name, meta);
       row.append(icon, text);
+      if (shared) {
+        const box = document.createElement('span');
+        box.className = 'shared-live-box';
+        const people = elements.getCollabLinkButton
+          .querySelector('.people-icon').cloneNode(true);
+        box.append(people, document.createTextNode('shared live'));
+        row.append(box);
+      }
+      row.setAttribute('aria-label',
+        `${item.title || 'Untitled chart'}${chartDirty(item) ? ', unsaved' : ''}${shared ? ', shared live' : ''}`);
       row.addEventListener('click', () => selectChart(item.id));
       row.addEventListener('dblclick', () => {
         selectChart(item.id);
@@ -1409,8 +1426,13 @@
 
     const deletedIndex = state.charts.findIndex((item) => item.id === chart.id);
     const charts = state.charts.filter((item) => item.id !== chart.id);
-    // Deleting the last chart leaves a fresh default chart in its place.
-    if (!charts.length) charts.push(createChart('New Band/Orchestra Chart'));
+    // Deleting the last chart leaves a fresh default chart in its
+    // place, starting clean like the revert path above.
+    if (!charts.length) {
+      const fresh = createChart('New Band/Orchestra Chart');
+      charts.push(fresh);
+      savedCharts.set(fresh.id, JSON.stringify(fresh));
+    }
     const nextChart = charts[Math.min(deletedIndex, charts.length - 1)];
     savedCharts.delete(chart.id);
     replaceState({ ...state, activeChartId: nextChart.id, charts }, 'Chart deleted.');

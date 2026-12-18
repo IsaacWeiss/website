@@ -26,14 +26,19 @@ input, select, textarea {
 textarea { resize: vertical; line-height: 1.45; }
 
 .app-shell {
-  display: grid; grid-template-columns: 300px minmax(640px, 1fr);
+  display: grid; grid-template-columns: 260px minmax(640px, 1fr);
   gap: 64px; min-height: 0;
 }
 @media (max-width: 1280px) {
-  .app-shell { grid-template-columns: 300px minmax(0, 1fr); gap: 32px; }
+  .app-shell { grid-template-columns: 260px minmax(0, 1fr); gap: 32px; }
 }
 @media (max-width: 1010px) {
+  /* Stacked: the whole sidebar (Import, editing controls,
+     credit) comes first at its usual width, then the main
+     column with the strip, chart, and notes. */
   .app-shell { grid-template-columns: 1fr; gap: 16px; }
+  .sidebar { width: min(260px, 100%); }
+  .main { min-width: 0; }
 }
 .main { min-width: 0; }
 .unsaved { color: #c00000; font-weight: 700; }
@@ -41,10 +46,10 @@ textarea { resize: vertical; line-height: 1.45; }
   position: relative;
   /* Shrinks with the cards as the window narrows; never wider
      than its 1366px-mock width. */
-  flex: 232 1 0; max-width: 232px; min-width: 0; padding: 4px 2px;
+  min-width: 160px; padding: 4px 2px;
   display: flex; flex-direction: column; justify-content: center; gap: 4px;
 }
-.controls-slot.guest-slot { flex: 354 1 0; max-width: 354px; }
+.controls-slot.guest-slot { min-width: 0; }
 .controls-slot.guest-slot .slot-save-row { display: none; }
 .controls-slot.guest-slot .slot-row { flex: 1; }
 .slot-row { display: flex; align-items: center; gap: 6px; min-height: 24px; }
@@ -91,49 +96,90 @@ textarea { resize: vertical; line-height: 1.45; }
 .row-control .remove-row-button:hover:not(:disabled) { background: transparent; }
 .back-link { margin: 0 0 16px; }
 
-/* Top strip: Import / controls slot / Export / Sync across the page.
-   Flex ratios match the approved 1366px mock widths
-   (245 / 354 / 321 / 397); hidden cards' space redistributes. */
-.top-strip { position: relative; display: flex; gap: 6px; margin-bottom: 8px; align-items: stretch; }
-.strip-card {
-  padding: 6px; border: 1px solid #bbb; background: #f7f7f7; min-width: 0;
+/* Import sits at the top of the sidebar. The strip lives in
+   the main column: controls slot at the left, Export and Sync
+   capped at the right, whitespace (or the banner) between.
+   Cards are an icon rail with a small label, then buttons in
+   two rows; labels never wrap or clip, cards shrink instead. */
+.top-strip {
+  position: relative; display: grid; gap: 6px;
+  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+  margin-bottom: 8px; align-items: stretch;
 }
-.strip-card h2 {
-  margin: 0 0 4px; text-align: center; font-size: 16px; font-weight: 700;
+.top-strip:has(> .guest-slot) {
+  grid-template-columns: minmax(0, 354px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
 }
-#import-card { flex: 245 1 0; }
-.export-card { flex: 321 1 0; }
-.sync-card { flex: 397 1 0; }
-.strip-buttons { display: flex; gap: 4px; }
+@media (min-width: 1300px) {
+  /* Wide enough that the guest note fits on one line: the slot
+     widens into the whitespace (cards shrink a little below
+     1366px) instead of wrapping the note to two lines. Only
+     while dirty, and not when the banner needs the whitespace. */
+  .top-strip:has(> .guest-slot .guest-note.unsaved):not(:has(> .app-banner:not([hidden]))) {
+    grid-template-columns: 444px minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+  }
+  .top-strip:has(> .guest-slot .guest-note.unsaved):not(:has(> .app-banner:not([hidden]))) .guest-note {
+    white-space: nowrap;
+  }
+}
+.top-strip.collab-strip {
+  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px);
+}
+.controls-slot { grid-column: 1; }
+.app-banner { grid-column: 2; }
+.export-card { grid-column: 3; }
+.sync-card { grid-column: 4; }
+#import-card { width: 100%; margin-bottom: 8px; }
+/* Import is a sidebar card, not part of the strip: its buttons
+   keep the sidebar's serif at full size at every width. */
+#import-card .strip-buttons button {
+  font-family: "Times New Roman", Times, serif; font-size: 16px;
+}
+.strip-card, .sidebar-card {
+  display: flex; gap: 6px; flex: 0 1 auto; min-width: 0;
+  padding: 6px; border: 1px solid #bbb; background: #f7f7f7;
+}
+.strip-rail {
+  flex: 0 0 42px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: 10px; line-height: 1.1;
+}
+.strip-rail .strip-icon { width: 16px; height: 16px; }
+/* Column caps are the card widths; tracks shrink as the main
+   column narrows, labels intact. */
+.strip-buttons { display: grid; gap: 4px; align-content: center; min-width: 0; }
+#import-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr); }
+/* Save data file… is the longer label, so it gets the wider
+   column; neither label needs to wrap as the card shrinks. */
+.export-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.sync-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+#share-snapshot-button, #make-copy-button,
+#chart-library-button, #get-collab-link-button { grid-column: 1 / -1; }
 .strip-buttons button {
-  flex: 1 1 auto; min-width: 0; margin: 0; padding: 2px 4px;
+  min-width: 0; margin: 0; padding: 2px 6px;
   text-align: center; white-space: nowrap; line-height: 1.15;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
 .strip-buttons button span { min-width: 0; overflow-wrap: break-word; }
+/* Only the strip's buttons shrink as the main column narrows;
+   the sidebar Import card is fixed-width and never does. */
 @media (max-width: 1340px) {
-  .strip-buttons button { font-size: 12px; padding: 2px 3px; }
+  .top-strip .strip-buttons button { font-size: 12px; padding: 2px 4px; }
 }
 @media (max-width: 1240px) {
-  .strip-buttons button { font-size: 11.5px; }
+  .top-strip .strip-buttons button { font-size: 11.5px; }
 }
 @media (max-width: 1180px) {
-  .strip-buttons button { font-size: 11px; }
+  .top-strip .strip-buttons button { font-size: 11px; }
 }
 @media (max-width: 1150px) {
   /* The share-nodes icon is decoration; dropping it buys label
      room. The people icon stays: it carries the shared state. */
-  .strip-buttons .share-icon { display: none; }
+  .top-strip .strip-buttons .share-icon { display: none; }
   .slot-save-row button { padding: 1px 2px; }
-}
-@media (max-width: 1100px) {
-  /* Labels wrap to a second line as cards shrink instead of
-     overflowing the card; the strip grows taller to fit. */
-  .strip-buttons button { white-space: normal; overflow-wrap: break-word; }
 }
 .strip-buttons button[hidden] { display: none; }
 .strip-icon { width: 14px; height: 14px; flex: none; }
-.strip-card h2 .strip-icon { vertical-align: -2px; margin-right: 5px; }
 .library-button { font-weight: 700; }
 /* Sharing active: people icon and the banner's pale yellow, so
    the button itself carries the state. */
@@ -144,19 +190,43 @@ textarea { resize: vertical; line-height: 1.45; }
 #get-collab-link-button.shared-active:hover:not(:disabled) { background: #ffefb0; }
 #get-collab-link-button.shared-active .share-icon { display: none; }
 #get-collab-link-button.shared-active .people-icon { display: block; }
+@media (max-width: 1280px) {
+  /* No room for the banner between slot and cards; it takes
+     its own row under the strip instead of squeezing them. */
+  .top-strip:not(.collab-strip) .app-banner {
+    grid-column: 1 / -1; grid-row: 2; max-width: 420px;
+  }
+}
+@media (max-width: 1150px) {
+  .top-strip.collab-strip .app-banner {
+    grid-column: 1 / -1; grid-row: 2; max-width: 420px;
+  }
+}
 @media (max-width: 1010px) {
-  .top-strip { flex-wrap: wrap; }
-  .strip-card { flex: 1 1 260px !important; }
-  .app-banner { flex: 1 1 100% !important; }
-  .controls-slot { flex: 1 1 200px !important; max-width: none; }
-  .controls-slot.guest-slot { flex-basis: 340px !important; max-width: none; }
-  .strip-buttons { flex-wrap: wrap; }
-  .strip-buttons button { flex: 1 1 110px; }
   #chart-svg { min-height: 0; }
 }
+@media (max-width: 700px) {
+  /* Proportional shrink would clip labels here; two columns
+     at capped widths instead: slot/Export, then Sync/banner. */
+  .top-strip, .top-strip:has(> .guest-slot), .top-strip.collab-strip {
+    grid-template-columns: minmax(0, 354px) minmax(0, 292px);
+    justify-content: space-between;
+  }
+  .controls-slot { grid-column: 1; grid-row: 1; max-width: 232px; }
+  .controls-slot.guest-slot { max-width: 354px; }
+  .export-card { grid-column: 2; grid-row: 1; }
+  .sync-card { grid-column: 2; grid-row: 2; }
+  .app-banner { grid-column: 1; grid-row: 2; }
+  .top-strip.collab-strip .app-banner { grid-column: 1 / -1; grid-row: 2; }
+}
 @media (max-width: 560px) {
-  .strip-card, .controls-slot, .app-banner { flex-basis: 100% !important; }
-  .controls-slot.guest-slot { flex-basis: 100% !important; }
+  .top-strip, .top-strip:has(> .guest-slot), .top-strip.collab-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .controls-slot, .controls-slot.guest-slot, .export-card,
+  .sync-card, .app-banner {
+    grid-column: 1; grid-row: auto; max-width: none;
+  }
 }
 
 .row-controls { display: grid; gap: 6px; }
@@ -328,7 +398,14 @@ textarea { resize: vertical; line-height: 1.45; }
   font-family: "Times New Roman", Times, serif; font-size: 17px;
 }
 .chart-file.selected .chart-file-icon { border-color: rgba(255,255,255,0.65); }
-.chart-file-text { min-width: 0; display: grid; gap: 1px; }
+.chart-file-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.shared-live-box {
+  flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border: 1px solid #d8b400; background: #fff8d6; color: #000;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; font-size: 12px;
+  white-space: nowrap;
+}
+.shared-live-box .strip-icon { width: 14px; height: 14px; }
 .chart-file-name, .chart-file-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -348,7 +425,7 @@ textarea { resize: vertical; line-height: 1.45; }
     display: none !important;
   }
   .app-shell { display: block; min-height: auto; background: #fff; }
-  .main { padding: 0; }
+  .main { display: block; padding: 0; }
   .chart-card { padding: 0; break-inside: avoid; }
   .printed-title {
     font-family: Georgia, "Times New Roman", serif;
@@ -376,19 +453,16 @@ textarea { resize: vertical; line-height: 1.45; }
   .stand-legend.no-enabled-stands { display: none !important; }
 }
 
-/* The banner card after Sync carries collaboration, dead-link,
-   changed-elsewhere, and offline states. The guest slot has no
-   card at all: white space until the red line appears. */
+/* The banner carries collaboration, dead-link,
+   changed-elsewhere, and offline states. It sits in the strip
+   whitespace, or on its own row when narrow. The guest slot
+   has no card at all: white space until the red line. */
 .app-banner {
+  /* Fills the strip whitespace between slot and cards. */
+  max-width: 420px; margin: 0 auto; width: 100%;
   min-width: 0; padding: 6px 8px;
   border: 1px solid #d8b400; background: #fff8d6; line-height: 1.3;
 }
-/* With all cards showing, a visible banner takes its own row
-   under them rather than squeezing every label narrower.
-   Collaborator mode has room beside Export, so it stays there. */
-.top-strip:has(> #sync-card:not([hidden])):has(> .app-banner:not([hidden])) { flex-wrap: wrap; }
-.app-banner { flex: 397 1 0; }
-.top-strip:has(> #sync-card:not([hidden])) > .app-banner { flex: 1 1 100%; }
 .sync-card[hidden], #import-card[hidden],
 .app-banner[hidden] { display: none; }
 .app-banner button {
