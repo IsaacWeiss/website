@@ -434,6 +434,17 @@
     syncActiveRecord();
     return [...libraries.values()].some(recordDirty);
   }
+  // Unsaved work anywhere except the chart currently showing:
+  // other charts in this library, or any chart in another
+  // library. The open chart's own state is the slot's
+  // "Unsaved changes"; this drives the "(unsaved)" on the
+  // library-name button, so the two signals never duplicate.
+  function otherUnsaved() {
+    syncActiveRecord();
+    return state.charts.some((chart) => chart.id !== state.activeChartId && chartDirty(chart))
+      || [...libraries.values()].some((record) =>
+        !(library && record.code === library.code) && recordDirty(record));
+  }
 
   function updateSaveUi() {
     const dirty = isDirty();
@@ -442,12 +453,12 @@
     elements.discardButton.disabled = !dirty;
     // Guest slot stays invisible until the first edit, then the
     // red line alone appears. Library/collaborator status covers
-    // this chart only; unsaved work anywhere marks the library
-    // name button with a red dot.
+    // this chart only; unsaved work in any other chart or
+    // library marks the library name button "(unsaved)".
     const guest = appMode === 'guest';
     elements.saveStatus.textContent = !guest && dirty ? 'Unsaved changes' : '';
     elements.saveStatus.classList.toggle('unsaved', !guest && dirty);
-    elements.libraryUnsavedNote.hidden = !(appMode === 'library' && anyLibraryDirty());
+    elements.libraryUnsavedNote.hidden = !(appMode === 'library' && otherUnsaved());
     elements.guestCardNote.textContent = guest && dirty
       ? 'Export or sync to keep your unsaved changes.' : '';
     elements.guestCardNote.classList.toggle('unsaved', guest && dirty);
@@ -940,7 +951,7 @@
     elements.makeCopyButton.hidden = appMode !== 'collab';
     // Collaborators fork with Make your own copy… instead of
     // sharing a snapshot of someone else's chart.
-    elements.shareSnapshotButton.hidden = appMode === 'collab';
+    elements.saveLinkButton.hidden = appMode === 'collab';
     elements.importCard.hidden = appMode === 'collab';
     elements.controlsSlot.classList.toggle('guest-slot', appMode === 'guest');
     elements.topStrip.classList.toggle('collab-strip', appMode === 'collab');
@@ -948,8 +959,7 @@
     // button would only open a menu of those same options.
     // Ctrl/Cmd+S still opens that dialog as a keyboard courtesy.
     // Revert is hidden too: a guest chart was never saved, so
-    // reverting just discards it — Reset chart… is the single
-    // start-over, and Undo covers the rest.
+    // reverting just discards it. Undo covers start-over.
     elements.saveButton.hidden = appMode === 'guest';
     elements.discardButton.hidden = appMode === 'guest';
     elements.syncCard.hidden = appMode === 'collab';
@@ -957,22 +967,23 @@
     elements.saveLibraryButton.hidden = appMode !== 'guest';
     if (appMode === 'library' && library) {
       elements.libraryNameLabel.textContent = library.name;
-      // The red dot means unsaved work in any library, not
-      // necessarily this one; say so.
-      const libraryLabel = `${library.name} ▾${anyLibraryDirty() ? ', unsaved changes in a library' : ''}`;
+      // "(unsaved)" means unsaved work in a chart other than
+      // the one showing (this library or another); say so.
+      const other = otherUnsaved();
+      const libraryLabel = `${library.name} ▾${other ? ', unsaved changes in another chart' : ''}`;
       elements.chartLibraryButton.setAttribute('aria-label', libraryLabel);
-      elements.chartLibraryButton.title = anyLibraryDirty()
-        ? 'Unsaved changes in a library' : '';
+      elements.chartLibraryButton.title = other
+        ? 'Unsaved changes in another chart' : '';
     }
     elements.getCollabLinkButton.disabled = appMode !== 'library' || dead;
     const shared = appMode === 'library' && !dead
       && library.entries.get(state.activeChartId)?.collab;
     elements.getCollabLinkLabel.textContent = shared
-      ? 'Shared collaboration link…' : 'Share collaboration link…';
+      ? 'Shared access…' : 'Share access…';
     elements.getCollabLinkButton.classList.toggle('shared-active', Boolean(shared));
     if (shared) {
       elements.getCollabLinkButton.setAttribute('aria-label',
-        'Shared collaboration link… Everyone with the link can edit.');
+        'Shared access… Everyone with the link can edit.');
     } else {
       elements.getCollabLinkButton.removeAttribute('aria-label');
     }
@@ -1188,17 +1199,17 @@
       row.append(icon, text);
       if (collab) {
         // Exact duplicate of the sync card's Shared
-        // collaboration link… button, for this chart:
+        // access… button, for this chart:
         // opening it switches to this library/chart first
         // (browsed library included), then the same dialog.
         const box = document.createElement('button');
         box.type = 'button';
         box.className = 'shared-live-box';
         box.setAttribute('aria-label',
-          `Shared collaboration link for ${chart.title || 'Untitled chart'}. Everyone with the link can edit.`);
+          `Shared access for ${chart.title || 'Untitled chart'}. Everyone with the link can edit.`);
         const people = elements.getCollabLinkButton
           .querySelector('.people-icon').cloneNode(true);
-        box.append(people, document.createTextNode('Shared collaboration link…'));
+        box.append(people, document.createTextNode('Shared access…'));
         box.addEventListener('click', (event) => {
           event.stopPropagation();
           openBrowsedChart(chart.id, true);
@@ -1207,7 +1218,7 @@
         row.append(box);
       }
       row.setAttribute('aria-label',
-        `${chart.title || 'Untitled chart'}${dirty ? ', unsaved' : ''}${collab ? ', shared collaboration link' : ''}`);
+        `${chart.title || 'Untitled chart'}${dirty ? ', unsaved' : ''}${collab ? ', shared access' : ''}`);
       row.addEventListener('click', () => openBrowsedChart(chart.id));
       return row;
     }));
@@ -2402,6 +2413,293 @@
   }
   elements.printButton.addEventListener('click', printChart);
 
+  // Download PDF: vendored jsPDF + svg2pdf.js (src/vendor/,
+  // MIT; see LICENSE-*.txt there), loaded lazily on first use
+  // so the editor itself stays light. They render the print
+  // view of the chart SVG as true vectors. Standard PDF fonts
+  // cover WinAnsi; text outside WinAnsi switches the whole
+  // document to embedded DejaVu (also vendored, fetched only
+  // then), which covers Hebrew/Greek/Cyrillic/Arabic etc.
+  // Scripts DejaVu lacks (e.g. CJK) still cannot render.
+  let pdfLibrariesPromise = null;
+  function loadVendorScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(`Could not load ${src}`));
+      document.head.append(script);
+    });
+  }
+  function ensurePdfLibraries() {
+    if (!pdfLibrariesPromise) {
+      pdfLibrariesPromise = (async () => {
+        if (!window.jspdf?.jsPDF) await loadVendorScript('vendor/jspdf.umd.min.js');
+        // svg2pdf.js patches jsPDF's prototype with doc.svg().
+        await loadVendorScript('vendor/svg2pdf.umd.min.js');
+        if (!window.jspdf?.jsPDF) throw new Error('jsPDF did not load');
+      })().catch((error) => { pdfLibrariesPromise = null; throw error; });
+    }
+    return pdfLibrariesPromise;
+  }
+
+  const PDF_WINANSI_EXTRA = new Set([
+    0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
+    0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x017d, 0x2018,
+    0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc,
+    0x2122, 0x0161, 0x203a, 0x0153, 0x017e, 0x0178
+  ]);
+  function pdfNeedsEmbeddedFont(text) {
+    for (const char of String(text)) {
+      const code = char.codePointAt(0);
+      if (code > 0xff && !PDF_WINANSI_EXTRA.has(code)) return true;
+    }
+    return false;
+  }
+  // jsPDF/svg2pdf.js draw text left-to-right with no bidi
+  // shaping, so RTL runs are converted to visual order (and
+  // Arabic shaped) first. Display is correct; PDF text
+  // extraction of RTL runs returns that visual order.
+  const pdfBidiFix = Core.bidiVisualOrder;
+  async function pdfEmbedFonts(doc) {
+    const fonts = [
+      ['DejaVuSans.ttf', 'DejaVuSans', 'normal'],
+      ['DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold']
+    ];
+    for (const [file, family, style] of fonts) {
+      const response = await fetch(`vendor/${file}`);
+      if (!response.ok) throw new Error(`Could not load vendor/${file}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      doc.addFileToVFS(file, btoa(binary));
+      doc.addFont(file, family, style);
+    }
+  }
+
+  // Clone the print-view SVG and make it self-describing for
+  // svg2pdf.js: drop what print CSS hides, inline the computed
+  // presentation styles, and name PDF fonts explicitly.
+  function pdfChartSvgClone(embedded) {
+    const original = elements.chartSvg;
+    const clone = original.cloneNode(true);
+    const originals = [original, ...original.querySelectorAll('*')];
+    const clones = [clone, ...clone.querySelectorAll('*')];
+    const props = ['fill', 'stroke', 'stroke-width', 'stroke-linecap',
+      'stroke-linejoin', 'opacity', 'font-family', 'font-size', 'font-weight',
+      'text-anchor', 'paint-order'];
+    clones.forEach((element, index) => {
+      const style = getComputedStyle(originals[index]);
+      props.forEach((prop) => {
+        let value = style.getPropertyValue(prop);
+        // svg2pdf.js parses hex colors reliably; computed
+        // styles come back as rgb().
+        const rgb = value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (rgb) {
+          value = `#${rgb.slice(1).map((n) => Number(n)
+            .toString(16).padStart(2, '0')).join('')}`;
+        }
+        if (value) element.setAttribute(prop, value);
+      });
+      element.removeAttribute('tabindex');
+      element.removeAttribute('role');
+      element.removeAttribute('aria-label');
+      element.removeAttribute('data-focus-id');
+    });
+    clone.querySelectorAll('title, desc').forEach((el) => el.remove());
+    // What @media print hides: hidden chairs, off stands and
+    // their target boxes, disabled podium, empty legend.
+    clone.querySelectorAll(
+      '.hidden-chair, .stand-target.off, .stand-target rect, '
+      + '.podium.disabled, .stand-legend.no-enabled-stands'
+    ).forEach((el) => el.remove());
+    clone.querySelectorAll('*').forEach((el) => el.removeAttribute('class'));
+    // Stand/podium/legend text is Georgia in CSS, chair labels
+    // Verdana (both inlined above). Map both to PDF font names.
+    clone.querySelectorAll('text').forEach((text) => {
+      const family = text.getAttribute('font-family') || '';
+      const serif = /Georgia|Times|serif/.test(family)
+        || text.textContent === '×' || text.textContent === 'Podium'
+        || text.textContent.startsWith('× =');
+      const pdfFamily = embedded
+        ? 'DejaVuSans'
+        : (serif ? 'times' : 'helvetica');
+      text.setAttribute('font-family', pdfFamily);
+      text.querySelectorAll('*').forEach((el) =>
+        el.setAttribute('font-family', pdfFamily));
+      if (serif) text.setAttribute('font-weight', '700');
+      // svg2pdf.js ignores paint-order, so the white label halo
+      // would paint over the fill. Duplicate it underneath and
+      // drop the stroke from the top copy instead.
+      const halo = text.getAttribute('stroke');
+      if (halo && halo !== 'none') {
+        const under = text.cloneNode(true);
+        under.setAttribute('fill', halo);
+        under.querySelectorAll('*').forEach((el) => {
+          el.setAttribute('fill', halo);
+          el.setAttribute('stroke', halo);
+        });
+        text.before(under);
+        [text, ...text.querySelectorAll('*')].forEach((el) => {
+          el.removeAttribute('stroke');
+          el.removeAttribute('stroke-width');
+          el.removeAttribute('paint-order');
+        });
+      }
+    });
+    if (embedded) {
+      clone.querySelectorAll('text').forEach((text) => {
+        text.childNodes.forEach((node) => {
+          if (node.nodeType === 3) node.textContent = pdfBidiFix(node.textContent);
+          node.childNodes?.forEach((child) => {
+            if (child.nodeType === 3) child.textContent = pdfBidiFix(child.textContent);
+          });
+        });
+      });
+    }
+    clone.removeAttribute('id');
+    clone.removeAttribute('class');
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    return clone;
+  }
+
+  async function buildChartPdf(chart) {
+    await ensurePdfLibraries();
+    const { jsPDF } = window.jspdf;
+    const pageWidth = 792; // US Letter landscape, points
+    const pageHeight = 612;
+    const margin = 25.2; // 0.35in, as in print CSS
+    const contentWidth = pageWidth - margin * 2;
+    const viewBox = elements.chartSvg.getAttribute('viewBox')
+      .split(/\s+/).map(Number);
+    const [, , vbWidth, vbHeight] = viewBox;
+    const title = chart.title || '';
+    const embedded = pdfNeedsEmbeddedFont(
+      `${title}\n${chart.notes}\n${elements.chartSvg.textContent}`);
+    const doc = new jsPDF({
+      orientation: 'landscape', unit: 'pt',
+      format: [pageWidth, pageHeight], compress: true
+    });
+    if (embedded) await pdfEmbedFonts(doc);
+    const titleFont = embedded ? 'DejaVuSans' : 'times';
+    const notesFont = embedded ? 'DejaVuSans' : 'helvetica';
+    doc.setProperties({ title: title || 'Orchestra seating chart' });
+
+    let titleSize = 30;
+    doc.setFont(titleFont, 'bold');
+    while (title && titleSize > 14) {
+      doc.setFontSize(titleSize);
+      if (doc.getTextWidth(title) <= contentWidth) break;
+      titleSize -= 1;
+    }
+    const titleHeight = title ? titleSize + 8 : 0;
+    doc.setFont(notesFont, 'normal');
+    doc.setFontSize(14);
+    const noteLines = chart.notes.trim()
+      ? doc.splitTextToSize(chart.notes, contentWidth) : [];
+    const noteLineHeight = 14 * 1.45;
+    // Keep the chart at least 300pt tall; extra notes flow to
+    // following pages instead of shrinking it further.
+    const maxChartHeight = pageHeight - margin * 2 - titleHeight;
+    let scale = Math.min(contentWidth / vbWidth, maxChartHeight / vbHeight);
+    let chartHeight = vbHeight * scale;
+    const notesRoom = Math.max(0,
+      pageHeight - margin * 2 - titleHeight - chartHeight - (noteLines.length ? 10 : 0));
+    let firstNoteCount = Math.floor(notesRoom / noteLineHeight);
+    if (noteLines.length > firstNoteCount && chartHeight > 300) {
+      chartHeight = Math.max(300, chartHeight
+        - (noteLines.length - firstNoteCount) * noteLineHeight - 10);
+      scale = Math.min(contentWidth / vbWidth, chartHeight / vbHeight);
+      chartHeight = vbHeight * scale;
+      firstNoteCount = Math.floor(Math.max(0,
+        pageHeight - margin * 2 - titleHeight - chartHeight - 10) / noteLineHeight);
+    }
+    firstNoteCount = Math.min(noteLines.length, Math.max(0, firstNoteCount));
+    const chartWidth = vbWidth * scale;
+    const chartLeft = (pageWidth - chartWidth) / 2;
+    const chartTop = margin + titleHeight;
+
+    if (title) {
+      doc.setFont(titleFont, 'bold');
+      doc.setFontSize(titleSize);
+      doc.text(pdfBidiFix(title), pageWidth / 2, margin + titleSize,
+        { align: 'center', isInputVisual: true, isOutputVisual: true });
+    }
+    const clone = pdfChartSvgClone(embedded);
+    clone.setAttribute('width', String(chartWidth));
+    clone.setAttribute('height', String(chartHeight));
+    clone.style.position = 'absolute';
+    clone.style.left = '-10000px';
+    clone.style.top = '0';
+    document.body.append(clone);
+    // svg2pdf.js calls doc.text without bidi options; jsPDF's
+    // defaults would re-transform the visual-order label text.
+    const originalText = doc.text.bind(doc);
+    doc.text = (text, x, y, options) => originalText(text, x, y,
+      { ...options, isInputVisual: true, isOutputVisual: true });
+    try {
+      await doc.svg(clone, {
+        x: chartLeft, y: chartTop, width: chartWidth, height: chartHeight
+      });
+    } finally {
+      doc.text = originalText;
+      clone.remove();
+    }
+    doc.setFont(notesFont, 'normal');
+    doc.setFontSize(14);
+    const drawNotes = (lines, startY) => {
+      lines.forEach((line, index) => {
+        if (!line) return;
+        // jsPDF emits RTL text in visual order; anchor such
+        // lines at the right margin so they read correctly.
+        const rtl = /^[\s\d.,:;!?()\[\]{}'"\u201c\u201d\u2018\u2019-]*[\u0590-\u08ff]/.test(line);
+        if (rtl) {
+          doc.text(pdfBidiFix(line), pageWidth - margin,
+            startY + index * noteLineHeight,
+            { align: 'right', isInputVisual: true, isOutputVisual: true });
+        } else {
+          doc.text(pdfBidiFix(line), margin, startY + index * noteLineHeight,
+            { isInputVisual: true, isOutputVisual: true });
+        }
+      });
+    };
+    drawNotes(noteLines.slice(0, firstNoteCount),
+      chartTop + chartHeight + 24);
+    const perPage = Math.floor((pageHeight - margin * 2) / noteLineHeight);
+    for (let i = firstNoteCount; i < noteLines.length; i += perPage) {
+      doc.addPage([pageWidth, pageHeight], 'landscape');
+      doc.setFont(notesFont, 'normal');
+      doc.setFontSize(14);
+      drawNotes(noteLines.slice(i, i + perPage), margin + 14);
+    }
+    return doc.output('blob');
+  }
+  async function downloadPdf() {
+    if (mode === 'labels') {
+      showToast('Finish or cancel label editing before downloading a PDF.');
+      return;
+    }
+    const chart = activeChart();
+    try {
+      // Render the print view (hidden chairs omitted by the
+      // clone, print viewBox) for the duration of the build.
+      printMode = true;
+      renderChart(chart);
+      const pdf = await buildChartPdf(chart);
+      download(`${slugify(chart.title)}.pdf`, pdf, 'application/pdf');
+      showToast('PDF downloaded.');
+    } catch (error) {
+      console.warn('PDF download failed:', error);
+      showToast('Could not create the PDF in this browser. Print… still works.');
+    } finally {
+      printMode = false;
+      renderChart(activeChart());
+    }
+  }
+  elements.downloadPdfButton.addEventListener('click', downloadPdf);
+
   function exportDialogText() {
     const quoted = (label) => `“${label}”`;
     const link = document.createElement('a');
@@ -2570,7 +2868,7 @@
       elements.snapshotNote.textContent = 'Could not create a snapshot link in this browser.';
     }
   }
-  elements.shareSnapshotButton.addEventListener('click', openSnapshotDialog);
+  elements.saveLinkButton.addEventListener('click', openSnapshotDialog);
   wireDialogClose(elements.snapshotDialog, elements.snapshotCloseButton);
   elements.snapshotCopy.addEventListener('click', () => copyLink(elements.snapshotInput, 'Link copied.'));
 
@@ -5354,6 +5652,23 @@
     showToast('Your library is open. Save whenever you edit a chart.');
   });
 
+  // Must-answer: Esc (the dialog 'cancel' event) and backdrop
+  // clicks do not dismiss it; Done applies the checkbox.
+  elements.rememberLibraryDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+  });
+  elements.rememberLibraryDoneButton.addEventListener('click', () => {
+    const keep = elements.rememberLibraryCheckbox.checked;
+    if (appMode === 'library' && library) {
+      library.keep = keep;
+      const record = libraries.get(library.code);
+      if (record) record.keep = keep;
+      writeLibraryCache();
+      render();
+    }
+    closeDialog(elements.rememberLibraryDialog);
+  });
+
   elements.libraryLinkCopyButton.addEventListener('click', () =>
     copyLink(elements.libraryLinkInput, 'Library link copied. Keep it private.'));
   elements.libraryBookmarkCopyButton.addEventListener('click', () =>
@@ -5797,8 +6112,18 @@
         // already known here keeps its remembered state.
         const known = libraries.get(code);
         await openLibrary(code, { keep: known ? known.keep : false });
-        if (!known || !known.keep) {
-          showToast('This library will not be remembered in this browser. Open another library… with remember in browser checked to keep it here.');
+        if (!known) {
+          // A toast was too easy to miss for a choice with
+          // data-loss stakes: ask, defaulting to remember,
+          // and require an answer (no Esc/backdrop dismissal).
+          // Until Done, the library stays session-only, so
+          // closing the tab first is the safe outcome.
+          elements.rememberLibraryText.textContent =
+            `You opened “${library.name}” from its magic link. `
+            + 'Remember it in this browser so it is here next time?';
+          elements.rememberLibraryCheckbox.checked = true;
+          openDialog(elements.rememberLibraryDialog);
+          elements.rememberLibraryDoneButton.focus();
         }
       } catch (error) {
         console.warn('Open library link failed:', error);
@@ -5842,29 +6167,6 @@
     }
     processPendingTabSync();
   }
-
-  elements.resetButton.addEventListener('click', async () => {
-    const chart = activeChart();
-    if (!(await confirmAction(`Reset “${chart.title}”? Labels, hidden chairs, colors, stands, and layout options will be cleared. The title, notes, and row counts will stay.`, { confirmLabel: 'Reset chart' }))) return;
-    commit((mutableChart) => {
-      mutableChart.rows.forEach((row) => {
-        row.labels = [];
-        row.labelSize = 15;
-      });
-      mutableChart.slots = {};
-      mutableChart.straightRows = 0;
-      mutableChart.showNumbers = true;
-      mutableChart.restartNumbers = false;
-      mutableChart.rowLetters = false;
-      mutableChart.showStands = false;
-      mutableChart.sharedStands = {};
-      mutableChart.flip = false;
-      mutableChart.seatSize = 100;
-      mutableChart.podiumEnabled = true;
-      mutableChart.podiumStand = true;
-    }, 'Chart reset. Undo can restore the previous version during this session.',
-    'Nothing to reset — the chart is already in its reset state.');
-  });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {

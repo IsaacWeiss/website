@@ -531,6 +531,163 @@
     ].join('\n');
   }
 
+  // PDF text is drawn left-to-right with no bidi engine, so
+  // RTL text must be converted from logical to visual order
+  // before drawing (simplified UAX #9: one paragraph level,
+  // strong L/R, European/Arabic numbers, neutrals; no explicit
+  // embeddings). Arabic letters also need contextual shaping,
+  // done here with presentation forms. The result displays
+  // correctly but text extraction returns visual order.
+  const ARABIC_FORMS = {
+    0x621:[0xfe80,0,0,0],0x622:[0xfe81,0xfe82,0,0],0x623:[0xfe83,0xfe84,0,0],
+    0x624:[0xfe85,0xfe86,0,0],0x625:[0xfe87,0xfe88,0,0],0x626:[0xfe89,0xfe8a,0xfe8b,0xfe8c],
+    0x627:[0xfe8d,0xfe8e,0,0],0x628:[0xfe8f,0xfe90,0xfe91,0xfe92],0x629:[0xfe93,0xfe94,0,0],
+    0x62a:[0xfe95,0xfe96,0xfe97,0xfe98],0x62b:[0xfe99,0xfe9a,0xfe9b,0xfe9c],
+    0x62c:[0xfe9d,0xfe9e,0xfe9f,0xfea0],0x62d:[0xfea1,0xfea2,0xfea3,0xfea4],
+    0x62e:[0xfea5,0xfea6,0xfea7,0xfea8],0x62f:[0xfea9,0xfeaa,0,0],0x630:[0xfeab,0xfeac,0,0],
+    0x631:[0xfead,0xfeae,0,0],0x632:[0xfeaf,0xfeb0,0,0],0x633:[0xfeb1,0xfeb2,0xfeb3,0xfeb4],
+    0x634:[0xfeb5,0xfeb6,0xfeb7,0xfeb8],0x635:[0xfeb9,0xfeba,0xfebb,0xfebc],
+    0x636:[0xfebd,0xfebe,0xfebf,0xfec0],0x637:[0xfec1,0xfec2,0xfec3,0xfec4],
+    0x638:[0xfec5,0xfec6,0xfec7,0xfec8],0x639:[0xfec9,0xfeca,0xfecb,0xfecc],
+    0x63a:[0xfecd,0xfece,0xfecf,0xfed0],0x641:[0xfed1,0xfed2,0xfed3,0xfed4],
+    0x642:[0xfed5,0xfed6,0xfed7,0xfed8],0x643:[0xfed9,0xfeda,0xfedb,0xfedc],
+    0x644:[0xfedd,0xfede,0xfedf,0xfee0],0x645:[0xfee1,0xfee2,0xfee3,0xfee4],
+    0x646:[0xfee5,0xfee6,0xfee7,0xfee8],0x647:[0xfee9,0xfeea,0xfeeb,0xfeec],
+    0x648:[0xfeed,0xfeee,0,0],0x649:[0xfeef,0xfef0,0xfbe8,0xfbe9],0x64a:[0xfef1,0xfef2,0xfef3,0xfef4]
+  };
+  const LAM_ALEF = { 0x622: 0xfef5, 0x623: 0xfef7, 0x625: 0xfef9, 0x627: 0xfefb };
+  const BIDI_MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<' };
+
+  function bidiVisualOrder(text) {
+    const input = String(text);
+    if (!/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/.test(input)) return input;
+    const isMark = (code) => (code >= 0x591 && code <= 0x5bd) || code === 0x5bf
+      || (code >= 0x5c1 && code <= 0x5c2) || (code >= 0x5c4 && code <= 0x5c7)
+      || (code >= 0x610 && code <= 0x61a) || (code >= 0x64b && code <= 0x65f)
+      || code === 0x670 || (code >= 0x6d6 && code <= 0x6dc)
+      || (code >= 0x6df && code <= 0x6e4) || (code >= 0x6e7 && code <= 0x6e8)
+      || (code >= 0x6ea && code <= 0x6ed) || (code >= 0x300 && code <= 0x36f);
+    // Clusters: base char plus its combining marks, so marks
+    // travel with their letter through reordering.
+    const clusters = [];
+    for (const char of input) {
+      const code = char.codePointAt(0);
+      if ((isMark(code) || code === 0x200d) && clusters.length) {
+        clusters[clusters.length - 1].text += char;
+      } else {
+        clusters.push({ text: char, code });
+      }
+    }
+    const dualJoining = (code) => code === 0x626 || code === 0x628
+      || (code >= 0x62a && code <= 0x62e) || (code >= 0x633 && code <= 0x63a)
+      || (code >= 0x641 && code <= 0x647) || code === 0x649 || code === 0x64a
+      || code === 0x640;
+    const rightJoining = (code) => (code >= 0x622 && code <= 0x625)
+      || code === 0x627 || code === 0x629 || (code >= 0x62f && code <= 0x632)
+      || code === 0x648;
+    const joinsForward = (code) => dualJoining(code);
+    const joinsBackward = (code) => dualJoining(code) || rightJoining(code);
+    // Arabic shaping in logical order, incl. lam-alef ligature.
+    for (let i = 0; i < clusters.length; i += 1) {
+      const cluster = clusters[i];
+      if (!ARABIC_FORMS[cluster.code]) continue;
+      const prev = clusters[i - 1];
+      const next = clusters[i + 1];
+      const joinPrev = prev && joinsForward(prev.code)
+        && !prev.text.includes('\u200c');
+      if (cluster.code === 0x644 && next && LAM_ALEF[next.code]
+        && next.text.length === 1) {
+        cluster.text = String.fromCodePoint(LAM_ALEF[next.code] + (joinPrev ? 1 : 0))
+          + cluster.text.slice(1);
+        cluster.code = 0x627;
+        clusters.splice(i + 1, 1);
+        continue;
+      }
+      const joinNext = next && joinsBackward(next.code)
+        && !cluster.text.includes('\u200c');
+      const form = joinPrev && joinNext ? 3 : joinPrev ? 1 : joinNext ? 2 : 0;
+      const shaped = ARABIC_FORMS[cluster.code][form]
+        || ARABIC_FORMS[cluster.code][0];
+      cluster.text = String.fromCodePoint(shaped) + cluster.text.slice(1);
+    }
+    const classify = (code) => {
+      if ((code >= 0x5d0 && code <= 0x5ea) || (code >= 0x5f0 && code <= 0x5f2)
+        || (code >= 0x621 && code <= 0x64a) || (code >= 0x66e && code <= 0x6d3)
+        || (code >= 0x6fa && code <= 0x6fc) || code === 0x6ff
+        || (code >= 0x750 && code <= 0x77f) || (code >= 0x8a0 && code <= 0x8ff)
+        || (code >= 0xfb1d && code <= 0xfdff) || (code >= 0xfe70 && code <= 0xfeff)) return 'R';
+      if ((code >= 0x30 && code <= 0x39)) return 'EN';
+      if ((code >= 0x660 && code <= 0x669) || (code >= 0x6f0 && code <= 0x6f9)) return 'AN';
+      if (/\p{L}/u.test(String.fromCodePoint(code))) return 'L';
+      return 'N';
+    };
+    clusters.forEach((cluster) => { cluster.cls = classify(cluster.code); });
+    // Bracket pairs around RTL text take the RTL level, so
+    // they reorder and mirror with it (UAX #9 rule N0, reduced).
+    clusters.forEach((cluster, index) => {
+      if (!'()[]{}<>'.includes(cluster.text[0])) return;
+      const strongNear = (step) => {
+        for (let k = index + step; k >= 0 && k < clusters.length; k += step) {
+          if (clusters[k].cls === 'L' || clusters[k].cls === 'R') return clusters[k].cls;
+        }
+        return null;
+      };
+      if (strongNear(-1) === 'R' || strongNear(1) === 'R') cluster.cls = 'R';
+    });
+    const firstStrong = clusters.find((c) => c.cls === 'L' || c.cls === 'R');
+    const baseRtl = firstStrong ? firstStrong.cls === 'R' : false;
+    const baseLevel = baseRtl ? 1 : 0;
+    // Weak types: separators/terminators between numbers join
+    // them; a sign before a number in RTL context joins it.
+    clusters.forEach((cluster, i) => {
+      if (cluster.cls !== 'N') return;
+      const prev = clusters[i - 1];
+      const next = clusters[i + 1];
+      const num = (c) => c && (c.cls === 'EN' || c.cls === 'AN');
+      if (/[.,:/]/.test(cluster.text[0]) && num(prev) && num(next)) {
+        cluster.cls = prev.cls;
+      } else if (/[+\-−]/.test(cluster.text[0]) && num(next)
+        && (!prev || prev.cls === 'R' || prev.cls === 'N')) {
+        cluster.cls = next.cls;
+      }
+    });
+    // Resolve neutrals: same type both sides wins (numbers
+    // count as R), otherwise the paragraph direction.
+    const neutralSide = (cls) => (cls === 'L' ? 'L' : 'R');
+    let i = 0;
+    while (i < clusters.length) {
+      if (clusters[i].cls !== 'N') { i += 1; continue; }
+      let j = i;
+      while (j < clusters.length && clusters[j].cls === 'N') j += 1;
+      const before = i > 0 ? neutralSide(clusters[i - 1].cls) : (baseRtl ? 'R' : 'L');
+      const after = j < clusters.length ? neutralSide(clusters[j].cls) : (baseRtl ? 'R' : 'L');
+      const resolved = before === after ? before : (baseRtl ? 'R' : 'L');
+      for (let k = i; k < j; k += 1) clusters[k].cls = resolved;
+      i = j;
+    }
+    clusters.forEach((cluster) => {
+      if (cluster.cls === 'R') cluster.level = 1;
+      else if (cluster.cls === 'L') cluster.level = baseRtl ? 2 : 0;
+      else cluster.level = 2; // EN/AN in either paragraph
+      if (cluster.level % 2 === 1 && BIDI_MIRROR[cluster.text[0]]) {
+        cluster.text = BIDI_MIRROR[cluster.text[0]] + cluster.text.slice(1);
+      }
+    });
+    const maxLevel = Math.max(...clusters.map((c) => c.level));
+    for (let level = maxLevel; level >= 1; level -= 1) {
+      let start = 0;
+      while (start < clusters.length) {
+        if (clusters[start].level < level) { start += 1; continue; }
+        let end = start;
+        while (end < clusters.length && clusters[end].level >= level) end += 1;
+        const run = clusters.slice(start, end).reverse();
+        clusters.splice(start, end - start, ...run);
+        start = end;
+      }
+    }
+    return clusters.map((c) => c.text).join('');
+  }
+
   return {
     VIEWBOX,
     DEFAULT_SLOT,
@@ -548,6 +705,7 @@
     extractBgrecoUrlCode,
     parseBgrecoText,
     chartToBgrecoData,
-    chartToBgrecoText
+    chartToBgrecoText,
+    bidiVisualOrder
   };
 });

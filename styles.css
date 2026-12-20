@@ -153,8 +153,14 @@ textarea { resize: vertical; line-height: 1.45; }
 /* Save data file… is the longer label, so it gets the wider
    column; neither label needs to wrap as the card shrinks. */
 .export-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
-.sync-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
-#share-snapshot-button, #make-copy-button,
+/* Pin columns so hiding Save link… (collaborator mode) does
+   not flip Download PDF and Print… into each other's tracks. */
+#export-button, #download-pdf-button { grid-column: 1; }
+#save-link-button, #print-button { grid-column: 2; }
+/* Create library… is barely longer than Open library…, so
+   near-equal tracks keep their end insets alike. */
+.sync-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); }
+#make-copy-button,
 #chart-library-button, #get-collab-link-button { grid-column: 1 / -1; }
 .strip-buttons button {
   min-width: 0; margin: 0; padding: 2px 6px;
@@ -181,7 +187,15 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .strip-buttons button[hidden] { display: none; }
 .strip-icon { width: 14px; height: 14px; flex: none; }
+/* The name truncates first; "(unsaved)" never does. */
+#library-name-label {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#library-unsaved-note { flex: none; }
 .library-button { font-weight: 700; }
+.library-button { position: relative; }
+.book-icon { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); }
+.library-dropdown-arrow { display: inline-block; transform: scaleX(1.7); }
 /* Sharing active: people icon and the banner's pale yellow, so
    the button itself carries the state. */
 #get-collab-link-button .people-icon { display: none; }

@@ -12,7 +12,7 @@
   <div class="app-shell">
     <aside class="sidebar" aria-label="Seating chart controls">
       <section id="import-card" class="sidebar-card" aria-label="Import">
-        <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg><span>Import</span></div>
+        <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg><span>Import</span></div>
         <div class="strip-buttons">
           <button id="import-button" type="button">Load data file…</button>
           <button id="import-bgreco-url-button" type="button">Load bgreco URL…</button>
@@ -81,9 +81,6 @@
           </div>
         </div>
 
-        <div class="section-block">
-          <button id="reset-button" type="button">Reset chart…</button>
-        </div>
       </section>
 
       <section id="label-mode" class="mode-panel" aria-label="Edit row labels" hidden>
@@ -159,21 +156,22 @@
         </div>
         <div id="app-banner" class="app-banner" role="status" hidden></div>
         <section class="strip-card export-card" aria-label="Export">
-          <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg><span>Export</span></div>
+          <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span>Export</span></div>
           <div class="strip-buttons">
             <button id="export-button" type="button">Save data file…</button>
-            <button id="print-button" type="button">Print / PDF</button>
-            <button id="share-snapshot-button" type="button"><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg>Share snapshot…</button>
+            <button id="save-link-button" type="button">Save link…</button>
+            <button id="download-pdf-button" type="button">Download PDF</button>
+            <button id="print-button" type="button">Print…</button>
             <button id="make-copy-button" type="button" hidden>Make your own copy…</button>
           </div>
         </section>
         <section id="sync-card" class="strip-card sync-card" aria-label="Sync with server">
           <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span>Sync</span></div>
           <div class="strip-buttons">
-            <button id="chart-library-button" class="library-button" type="button" hidden aria-haspopup="dialog"><span id="library-name-label">My library</span> <span aria-hidden="true">▾</span> <span id="library-unsaved-note" class="unsaved" hidden aria-hidden="true">•</span></button>
+            <button id="chart-library-button" class="library-button" type="button" hidden aria-haspopup="dialog"><svg class="book-icon" viewBox="4 1 16 22" width="13.1" height="18" fill="none" stroke="currentColor" stroke-width="1.43" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12.5 3 12.5 7.375"/><polyline points="6 9 15.5 4.7 15.5 6.625"/><polygon points="6 9 18 6 18 18 6 21"/></svg><span id="library-name-label">My library</span> <span class="library-dropdown-arrow" aria-hidden="true">▾</span> <span id="library-unsaved-note" class="unsaved" hidden aria-hidden="true">(unsaved)</span></button>
             <button id="load-library-button" type="button">Open library…</button>
             <button id="save-library-button" type="button">Create library…</button>
-            <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><svg class="strip-icon people-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="get-collab-link-label">Share collaboration link…</span></button>
+            <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><svg class="strip-icon people-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="get-collab-link-label">Share access…</span></button>
           </div>
         </section>
       </div>
@@ -229,10 +227,10 @@
 
   <dialog id="snapshot-dialog" class="share-dialog" aria-labelledby="snapshot-dialog-title">
     <button id="snapshot-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
-    <h2 id="snapshot-dialog-title">Share snapshot</h2>
+    <h2 id="snapshot-dialog-title">Save link</h2>
     <p class="hint">This link contains the whole chart — nothing is saved online. Anyone with it can open a copy of the chart as it is now.</p>
     <div class="share-link-row">
-      <input id="snapshot-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Snapshot link">
+      <input id="snapshot-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Saved link">
       <button id="snapshot-copy" type="button">Copy</button>
     </div>
     <p id="snapshot-note" class="hint"></p>
@@ -240,11 +238,11 @@
 
   <dialog id="collab-dialog" class="share-dialog" aria-labelledby="collab-dialog-title">
     <button id="collab-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
-    <h2 id="collab-dialog-title">Share collaboration link</h2>
+    <h2 id="collab-dialog-title">Share access</h2>
     <p class="hint">Anyone with this link can open and edit the live chart. Changes they save are visible to everyone with the link, including you. The chart will be updated within your library.</p>
     <button id="collab-generate" type="button">Generate link</button>
     <div class="share-link-row" id="collab-row" hidden>
-      <input id="collab-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Collaboration link">
+      <input id="collab-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Access link">
       <button id="collab-copy" type="button">Copy</button>
     </div>
     <p id="collab-note" class="hint"></p>
@@ -369,6 +367,16 @@
       <span>I’ve saved my library link</span>
     </label>
     <button id="library-bookmark-done-button" class="wide-button" type="button" disabled>Done</button>
+  </dialog>
+
+  <dialog id="remember-library-dialog" class="confirm-dialog panel-dialog" aria-labelledby="remember-library-title">
+    <h2 id="remember-library-title">Remember this library?</h2>
+    <p class="mode-instructions" id="remember-library-text"></p>
+    <label class="check-row">
+      <input id="remember-library-checkbox" type="checkbox" checked>
+      <span>remember in browser</span>
+    </label>
+    <button id="remember-library-done-button" class="wide-button" type="button">Done</button>
   </dialog>
 
   <dialog id="guest-save-dialog" class="confirm-dialog panel-dialog" aria-labelledby="guest-save-title">
