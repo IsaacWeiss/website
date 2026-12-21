@@ -2,11 +2,8 @@
   'use strict';
 
   const Core = window.SeatingChartCore;
-  // The pre-library-link local library key is left untouched and
-  // unread: existing local libraries are not migrated.
   const GUEST_SESSION_KEY = 'orchestra-seating-chart:guest-session';
   const GUEST_MIRROR_KEY = 'orchestra-seating-chart:guest-mirror';
-  const LIBRARY_CACHE_KEY = 'orchestra-seating-chart:library-cache';
   const LIBRARIES_CACHE_KEY = 'orchestra-seating-chart:libraries-cache';
   const COLLAB_SESSION_KEY = 'orchestra-seating-chart:collab-session';
   const TAB_SELECTION_KEY = 'orchestra-seating-chart:tab-selection';
@@ -365,27 +362,6 @@
     return chartFromParsed(Core.parseBgrecoText(JSON.stringify(data)), id);
   }
 
-  // The removed sample chart, identified by its full fingerprint:
-  // title, notes, layout, and every fictional label must match
-  // exactly, so a user chart that merely shares the title (or was
-  // edited from the sample) is never purged. Copies saved before
-  // the sample was removed are dropped when a library or guest
-  // session loads; the purge reaches the server on the next save.
-  const SAMPLE_LABELS = [
-    ['Avery M.', 'Jordan P.', 'Maya R.', 'Noah S.', 'Priya K.', 'Sam T.', 'Elena V.', 'Ben H.', 'Clara D.', 'Diego F.', 'Grace L.'],
-    ['Henry W.', 'Isla N.', 'Jonah B.', 'Kira A.', 'Leo C.', 'Mina J.', 'Owen Q.', 'Ruth E.', 'Silas G.', 'Tara I.', 'Uma O.'],
-    ['Victor Y.', 'Wren Z.', 'Xavier U.', 'Yasmin A.', 'Zoe B.', 'Aaron C.', 'Bella D.', 'Caleb E.', 'Dana F.', 'Eli G.'],
-    ['Faith H.', 'Gabe I.', 'Hannah J.', 'Ivan K.', 'Julia L.', 'Kai M.', 'Luna N.', 'Micah O.', 'Nora P.']
-  ];
-  function isSampleChart(chart) {
-    return chart.title === '5th Grade Orchestra'
-      && chart.notes === 'Sample chart with fictional names. Click chairs to hide or show them; use Edit labels to replace each row’s list.'
-      && chart.straightRows === 1
-      && chart.rows.length === SAMPLE_LABELS.length
-      && chart.rows.every((row, index) => row.count === 12
-        && JSON.stringify(row.labels) === JSON.stringify(SAMPLE_LABELS[index]));
-  }
-
   function isPristineDefault(chart) {
     const fresh = createChart('New Band/Orchestra Chart');
     return JSON.stringify({ ...chart, id: fresh.id }) === JSON.stringify(fresh);
@@ -429,10 +405,6 @@
   function recordDirty(record) {
     if (library && record.code === library.code && appMode === 'library') return anyDirty();
     return (record.payload.charts || []).some((item) => recordChartDirty(record, item));
-  }
-  function anyLibraryDirty() {
-    syncActiveRecord();
-    return [...libraries.values()].some(recordDirty);
   }
   // Unsaved work anywhere except the chart currently showing:
   // other charts in this library, or any chart in another
@@ -548,7 +520,7 @@
   }
 
   function clone(value) {
-    return JSON.parse(JSON.stringify(value));
+    return structuredClone(value);
   }
 
   const HISTORY_MAX_ENTRIES = 100;
@@ -750,10 +722,28 @@
     enforceHistoryCap(stacks);
     return true;
   }
-  function recordHistory(before, after) {
-    return pushHistoryEntry(historyStacks,
+  // The single undo entry point. Every undoable change —
+  // active-chart edits, imports/loads, text edits, and
+  // add/delete in a browsed library — describes itself as a
+  // before/after pair of chart-list states, and transact
+  // diffs them into one per-chart history entry. New chart
+  // operations (however exotic their contents) only need to
+  // produce the after state; they do not push history
+  // themselves. Returns false when nothing actually changed,
+  // so no entry is pushed and redo survives.
+  function transact(before, after, stacks = historyStacks) {
+    return pushHistoryEntry(stacks,
       after.activeChartId, before.activeChartId,
       historyDiff(before, after));
+  }
+  // A library record as a chart-list state, for transact.
+  function recordState(record, activeChartId = record.payload.activeChartId) {
+    return {
+      activeChartId,
+      charts: (record.payload.charts || [])
+        .map((item) => chartFromData(item.data, item.id))
+        .filter(Boolean)
+    };
   }
 
   // Canonical form for change detection: a slot holding only
@@ -797,7 +787,7 @@
       if (noOpMessage) showToast(noOpMessage);
       return false;
     }
-    recordHistory(before, state);
+    transact(before, state);
     render();
     if (message) showToast(message);
     return true;
@@ -808,7 +798,7 @@
       && nextState.activeChartId !== state.activeChartId) {
       library.sharedActiveChartId = nextState.activeChartId;
     }
-    recordHistory(clone(state), nextState);
+    transact(clone(state), nextState);
     state = nextState;
     resetMode();
     render();
@@ -957,7 +947,7 @@
     elements.topStrip.classList.toggle('collab-strip', appMode === 'collab');
     // Guests preserve work via Export or Sync directly; a Save
     // button would only open a menu of those same options.
-    // Ctrl/Cmd+S still opens that dialog as a keyboard courtesy.
+    // Ctrl/Cmd+S opens that dialog as a keyboard courtesy.
     // Revert is hidden too: a guest chart was never saved, so
     // reverting just discards it. Undo covers start-over.
     elements.saveButton.hidden = appMode === 'guest';
@@ -1116,7 +1106,7 @@
       remember.className = 'library-remember-checkbox';
       remember.checked = Boolean(item.keep);
       remember.setAttribute('aria-label',
-        `remember in browser: ${item.payload.name || 'My charts'}`);
+        `Remember in browser: ${item.payload.name || 'My charts'}`);
       remember.addEventListener('click', (event) => event.stopPropagation());
       remember.addEventListener('change', () => {
         item.keep = remember.checked;
@@ -1132,7 +1122,7 @@
         { rememberCode: item.code, keep: remember.checked });
       });
       const metaState = document.createElement('span');
-      metaState.textContent = 'remember in browser'
+      metaState.textContent = 'Remember in browser'
         + (item.dead ? ' · link no longer works' : '');
       meta.append(remember, metaState);
       text.append(name, meta);
@@ -1330,9 +1320,11 @@
       removeButton.type = 'button';
       removeButton.className = 'remove-row-button';
       removeButton.textContent = '×';
-      removeButton.title = `Remove row ${rowIndex + 1}`;
-      removeButton.setAttribute('aria-label', `Remove row ${rowIndex + 1}`);
-      removeButton.disabled = chart.rows.length === 1;
+      const removeLabel = chart.rows.length === 1
+        ? 'Remove all chairs'
+        : `Remove row ${rowIndex + 1}`;
+      removeButton.title = removeLabel;
+      removeButton.setAttribute('aria-label', removeLabel);
       removeButton.addEventListener('click', () => removeRow(rowIndex));
 
       wrapper.append(label, input, editButton, removeButton);
@@ -1422,8 +1414,8 @@
     // Neither dimension is capped at the nominal viewBox size:
     // with many rows (or very dense arc rows) the chart extends
     // past it, and capping would clip the back rows and arc ends
-    // instead of shrinking the whole chart to fit. Print already
-    // works this way. Chair geometry is unchanged, so a very
+    // instead of shrinking the whole chart to fit. Chair
+    // geometry is unchanged, so a very
     // wide straight row still overlaps at its fixed endpoints.
     const width = Math.max(900, maxX - minX + 40);
     const height = Math.max(420, maxY - minY + 40);
@@ -1827,8 +1819,25 @@
 
   async function removeRow(rowIndex) {
     const chart = activeChart();
-    if (chart.rows.length === 1) return;
     const row = chart.rows[rowIndex];
+    if (chart.rows.length === 1) {
+      // The last row stays (a chart always has a row), but its
+      // chairs can all be removed: count goes to 0.
+      const hasSlotState = Object.keys(chart.slots || {}).length > 0
+        || Object.keys(chart.sharedStands || {}).length > 0;
+      if (row.count === 0 && !row.labels.length && !hasSlotState) {
+        showToast('This row already has no chairs.');
+        return;
+      }
+      if (row.labels.length && !(await confirmAction(`Remove all chairs in row ${rowIndex + 1} and its ${row.labels.length} labels?`, { confirmLabel: 'Remove chairs' }))) return;
+      commit((mutableChart) => {
+        mutableChart.rows[rowIndex].count = 0;
+        mutableChart.rows[rowIndex].labels = [];
+        mutableChart.slots = {};
+        mutableChart.sharedStands = {};
+      }, 'All chairs removed.');
+      return;
+    }
     if (row.labels.length && !(await confirmAction(`Remove row ${rowIndex + 1} and its ${row.labels.length} labels?`, { confirmLabel: 'Remove row' }))) return;
     commit((mutableChart) => {
       mutableChart.rows.splice(rowIndex, 1);
@@ -2039,14 +2048,14 @@
     if (record.code === library.code) {
       replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, message);
     } else {
-      const previousActiveId = record.payload.activeChartId;
+      const before = recordState(record,
+        record.payload.activeChartId || chart.id);
       record.payload.charts.push({
         id: chart.id, data: Core.chartToBgrecoData(chart),
         collab: null, collabUpdatedAt: null
       });
       record.history = sanitizeHistory(record.history, { deep: false });
-      pushHistoryEntry(record.history, chart.id,
-        previousActiveId || chart.id, { [chart.id]: null });
+      transact(before, recordState(record, chart.id), record.history);
       writeLibraryCache();
       render();
       if (message) showToast(message);
@@ -2189,9 +2198,7 @@
           });
         }
       }
-      const deletedIndex = record.payload.charts
-        .findIndex((item) => item.id === chart.id);
-      const beforeActiveId = record.payload.activeChartId;
+      const before = recordState(record);
       record.payload.charts = record.payload.charts.filter((item) => item.id !== chart.id);
       if (record.saved) delete record.saved[chart.id];
       let freshChart = null;
@@ -2208,16 +2215,12 @@
         record.payload.activeChartId = record.payload.charts[0].id;
       }
       record.history = sanitizeHistory(record.history, { deep: false });
-      const deleteCharts = {
-        [chart.id]: {
-          chart: JSON.parse(canonicalChart(chart)), index: deletedIndex
-        }
-      };
-      if (freshChart) deleteCharts[freshChart.id] = null;
-      pushHistoryEntry(record.history, record.payload.activeChartId,
-        beforeActiveId === chart.id
-          ? chart.id : record.payload.activeChartId,
-        deleteCharts);
+      // Undo lands on the deleted chart if it was the open
+      // one; otherwise it stays where the user is.
+      const beforeView = before.activeChartId === chart.id
+        ? chart.id : record.payload.activeChartId;
+      transact({ ...before, activeChartId: beforeView },
+        recordState(record), record.history);
       browsedChartId = record.payload.activeChartId;
       writeLibraryCache();
       render();
@@ -2287,7 +2290,7 @@
     textEditSnapshot = null;
     if (snapshot.chartId !== state.activeChartId) return;
     if (JSON.stringify(snapshot.state) === JSON.stringify(state)) return;
-    recordHistory(snapshot.state, state);
+    transact(snapshot.state, state);
     const history = historyStacks[state.activeChartId];
     elements.undoButton.disabled = !(history && history.undo.length);
     elements.redoButton.disabled = !(history && history.redo.length);
@@ -2437,6 +2440,13 @@
         if (!window.jspdf?.jsPDF) await loadVendorScript('vendor/jspdf.umd.min.js');
         // svg2pdf.js patches jsPDF's prototype with doc.svg().
         await loadVendorScript('vendor/svg2pdf.umd.min.js');
+        // RTL shaping/reordering for PDF text (see
+        // vendor/bidi-visual-order.js).
+        if (!window.bidiVisualOrder) {
+          await loadVendorScript('vendor/bidi.min.js');
+          await loadVendorScript('vendor/arabic-reshaper.js');
+          await loadVendorScript('vendor/bidi-visual-order.js');
+        }
         if (!window.jspdf?.jsPDF) throw new Error('jsPDF did not load');
       })().catch((error) => { pdfLibrariesPromise = null; throw error; });
     }
@@ -2460,7 +2470,7 @@
   // shaping, so RTL runs are converted to visual order (and
   // Arabic shaped) first. Display is correct; PDF text
   // extraction of RTL runs returns that visual order.
-  const pdfBidiFix = Core.bidiVisualOrder;
+  const pdfBidiFix = (text) => window.bidiVisualOrder(text);
   async function pdfEmbedFonts(doc) {
     const fonts = [
       ['DejaVuSans.ttf', 'DejaVuSans', 'normal'],
@@ -2946,27 +2956,6 @@
   }
 
   async function importChartFromShareLink() {
-    const shortMatch = window.location.hash.match(/^#s=([A-Za-z0-9]{10})\.([A-Za-z0-9_-]{22})$/);
-    if (shortMatch) {
-      try {
-        const response = await fetchWithTimeout(`/.netlify/functions/seating-share?id=${shortMatch[1]}`, { cache: 'no-store' });
-        if (!response.ok) { const e = new Error('share'); e.status = response.status; throw e; }
-        const payload = await response.json();
-        const secret = base64UrlToBytes(shortMatch[2]);
-        const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['decrypt']);
-        const plain = await decryptPayload(key, payload);
-        const sharedChart = chartFromShareText(new TextDecoder().decode(plain));
-        if (!sharedChart) throw new Error('Share link did not contain a chart.');
-        const imported = await addImportedBgrecoChart(sharedChart);
-        if (imported) window.history.replaceState(null, '', pageUrl());
-      } catch (error) {
-        console.error(error);
-        showToast(error.status === 429
-          ? 'Too many requests right now. Wait a bit and try again.'
-          : 'That share link could not be read.');
-      }
-      return;
-    }
     const match = window.location.hash.match(/^#chart=([A-Za-z0-9_-]+)$/);
     if (!match) return;
     try {
@@ -3269,10 +3258,10 @@
     const parsed = JSON.parse(text);
     if (!parsed || !Array.isArray(parsed.charts) || !parsed.charts.length) return false;
     const charts = parsed.charts.map((chart) => normalizeChart(chart))
-      .filter((chart) => chart && !isSampleChart(chart));
+      .filter(Boolean);
     if (!charts.length) return false;
-    // One guest chart: keep the active one if an older session
-    // somehow stored several.
+    // One guest chart: keep the active one if the stored
+    // session somehow holds several.
     const chart = charts.find((item) => item.id === parsed.activeChartId) || charts[0];
     state = { activeChartId: chart.id, charts: [chart] };
     savedCharts = new Map(Object.entries(parsed.saved || {})
@@ -3379,12 +3368,12 @@
   // there. cacheBase is each record as this tab last read or
   // wrote it; writing three-way merges ours / stored / base per
   // library, and per chart inside a library both tabs changed.
-  // Codes this tab deleted or reset away are tombstoned so a
+  // Codes this tab deleted are tombstoned so a
   // late async write cannot resurrect them.
   let cacheBase = new Map();
   const cacheTombstones = new Set();
   // Deletions another tab must be able to tell apart from
-  // unremembering: code -> { keep, replacedBy }. Remembered
+  // unremembering: code -> { keep }. Remembered
   // deletions ride in the local cache file (storage event);
   // session-only deletions go over the broadcast channel,
   // which persists nothing. The channel also carries
@@ -3402,19 +3391,20 @@
     try { return new BroadcastChannel('orchestra-seating-chart:tab-sync'); }
     catch { return null; }
   })();
-  function noteCacheDeletion(code, keep, replacedBy = null) {
+  function noteCacheDeletion(code, keep) {
     cacheTombstones.add(code);
-    cacheDeleted.set(code, { keep: Boolean(keep), replacedBy });
+    cacheDeleted.set(code, { keep: Boolean(keep) });
   }
   const recordJson = (record) => (record ? JSON.stringify(record) : null);
+  // 64-bit FNV-1a hash of shared-state text.
   function syncHash(text) {
-    let hash = 0x811c9dc5;
+    let hash = 0xcbf29ce484222325n;
     const value = text || '';
     for (let i = 0; i < value.length; i += 1) {
-      hash ^= value.charCodeAt(i);
-      hash = Math.imul(hash, 0x01000193);
+      hash ^= BigInt(value.charCodeAt(i));
+      hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
     }
-    return (hash >>> 0).toString(16);
+    return hash.toString(16).padStart(16, '0');
   }
   // Canonical content hash of a library record: tabs hold the
   // same state in slightly different record text (chart data
@@ -3468,10 +3458,7 @@
         if (file.sync && parseLibraryCode(file.sync.code)) sync = file.sync;
         for (const entry of file.deleted || []) {
           if (entry && parseLibraryCode(entry.code)) {
-            deleted.set(entry.code, {
-              keep: which === 'local',
-              replacedBy: parseLibraryCode(entry.replacedBy) || null
-            });
+            deleted.set(entry.code, { keep: which === 'local' });
           }
         }
       } catch { /* unreadable file: treat as empty */ }
@@ -3628,7 +3615,7 @@
     const deletedFor = (keep) => [...cacheDeleted]
       .filter(([, entry]) => entry.keep === keep)
       .slice(-50)
-      .map(([code, entry]) => ({ code, replacedBy: entry.replacedBy }));
+      .map(([code]) => ({ code }));
     // The active record's write says which shared state it was
     // based on, stable while the record is unchanged, so the
     // receiving tab can tell a continuation of its own state
@@ -3691,7 +3678,6 @@
             storage.setItem(LIBRARIES_CACHE_KEY, text);
           }
         }
-        storage.removeItem(LIBRARY_CACHE_KEY); // migrated in readLibrariesCache
       } catch (error) {
         console.warn('Could not cache libraries on this device.', error);
       }
@@ -3737,13 +3723,7 @@
       if (entry.keep || broadcastDeleted.has(code)) continue;
       broadcastDeleted.add(code);
       try {
-        // Include the replacement record: the receiving tab
-        // knows the old code, not the new one, and would
-        // otherwise read a reset as a plain deletion.
-        tabSyncChannel.postMessage({
-          kind: 'deleted', code, replacedBy: entry.replacedBy,
-          replacement: entry.replacedBy ? merged.get(entry.replacedBy) || null : null
-        });
+        tabSyncChannel.postMessage({ kind: 'deleted', code });
       } catch { /* ignore */ }
     }
   }
@@ -3984,7 +3964,7 @@
       changed = true;
     }
     // A remembered library missing from the local file was
-    // unremembered (or deleted by an older version) elsewhere.
+    // unremembered or deleted elsewhere.
     if (fullLocal) {
       for (const [code, ours] of [...libraries]) {
         if (code === activeCode || !ours.keep || incoming.has(code)
@@ -4007,44 +3987,7 @@
       if (deletion) {
         cacheTombstones.add(activeCode);
         cacheDeleted.set(activeCode, deletion);
-        const replacement = deletion.replacedBy
-          ? incoming.get(deletion.replacedBy) || libraries.get(deletion.replacedBy)
-          : null;
-        if (replacement && validRecord(replacement)) {
-          // Link reset elsewhere: follow to the new code,
-          // preserving this tab's unsaved edits.
-          const dirty = anyDirty();
-          libraries.delete(activeCode);
-          library.code = replacement.code;
-          library.keep = Boolean(replacement.keep);
-          library.baseUpdatedAt = replacement.baseUpdatedAt;
-          library.dead = false;
-          library.changedElsewhere = false;
-          library.otherTabConflict = false;
-          if (dirty) {
-            library.name = replacement.payload.name || library.name;
-            library.entries = new Map((replacement.payload.charts || []).map(
-              (item) => [item.id, {
-                collab: item.collab || null,
-                collabUpdatedAt: item.collabUpdatedAt || null
-              }]));
-          } else {
-            applyLibraryPayload(replacement.payload, {
-              keepActiveId: state.activeChartId,
-              savedBaselines: replacement.saved || null
-            });
-            if (replacement.history !== undefined) {
-              restoreHistory(replacement.history);
-            }
-          }
-          if (browsedLibraryCode === activeCode) browsedLibraryCode = replacement.code;
-          if (manageLibraryCode === activeCode) manageLibraryCode = replacement.code;
-          lastIncomingRecords.delete(activeCode);
-          lastIncomingRecords.set(replacement.code, recordJson(replacement));
-          cacheBase.set(replacement.code, recordJson(replacement));
-          toast = 'This library got a new link in another tab. You are on the new link now.';
-          changed = true;
-        } else if (anyDirty()) {
+        if (anyDirty()) {
           library.dead = true;
           library.keep = false;
           library.changedElsewhere = false;
@@ -4396,10 +4339,7 @@
       }
       for (const entry of (file && file.deleted) || []) {
         if (entry && parseLibraryCode(entry.code)) {
-          deleted.set(entry.code, {
-            keep: true,
-            replacedBy: parseLibraryCode(entry.replacedBy) || null
-          });
+          deleted.set(entry.code, { keep: true });
         }
       }
       if (file && file.sync && parseLibraryCode(file.sync.code)
@@ -4420,14 +4360,8 @@
               ? [[message.record.code, message.basedOn]] : [])
           });
       } else if (message.kind === 'deleted' && parseLibraryCode(message.code)) {
-        const records = new Map();
-        if (message.replacement && validRecord(message.replacement)) {
-          records.set(message.replacement.code, message.replacement);
-        }
-        processTabSync(records, new Map([[message.code, {
-          keep: false,
-          replacedBy: parseLibraryCode(message.replacedBy) || null
-        }]]), { onlyKnown: true });
+        processTabSync(new Map(), new Map([[message.code, { keep: false }]]),
+          { onlyKnown: true });
       } else if (message.kind === 'collab') {
         processCollabSync(message);
       }
@@ -4462,10 +4396,7 @@
     }
     for (const entry of (file && file.deleted) || []) {
       if (entry && parseLibraryCode(entry.code)) {
-        deleted.set(entry.code, {
-          keep: true,
-          replacedBy: parseLibraryCode(entry.replacedBy) || null
-        });
+        deleted.set(entry.code, { keep: true });
       }
     }
     if (file && file.sync && parseLibraryCode(file.sync.code)
@@ -4503,9 +4434,7 @@
     return record && parseLibraryCode(record.code) && record.payload
       && Array.isArray(record.payload.charts);
   }
-  // Returns { records, activeCode }. Migrates the single-library
-  // cache from before multiple libraries: same code, keep flag,
-  // payload, and baselines become the one known library.
+  // Returns { records, activeCode } from the libraries cache.
   function readLibrariesCache() {
     const records = new Map();
     let activeCode = null;
@@ -4527,23 +4456,6 @@
             if (isSession) sessionActiveCode = file.activeCode;
             else activeCode = file.activeCode;
           }
-          continue;
-        }
-        const old = storage.getItem(LIBRARY_CACHE_KEY);
-        if (old) {
-          const cache = JSON.parse(old);
-          if (cache && parseLibraryCode(cache.code) && cache.payload) {
-            records.set(cache.code, {
-              code: cache.code,
-              keep: Boolean(cache.keep),
-              baseUpdatedAt: cache.baseUpdatedAt,
-              payload: cache.payload,
-              saved: cache.saved || {},
-              dead: false
-            });
-            if (isSession) sessionActiveCode = cache.code;
-            else activeCode = cache.code;
-          }
         }
       } catch { /* try the other storage */ }
     }
@@ -4552,23 +4464,12 @@
     if (!records.has(activeCode)) activeCode = records.keys().next().value || null;
     return { records, activeCode };
   }
-  function clearLibraryCache() {
-    try {
-      for (const storage of [window.sessionStorage, window.localStorage]) {
-        storage.removeItem(LIBRARIES_CACHE_KEY);
-        storage.removeItem(LIBRARY_CACHE_KEY);
-      }
-    } catch { /* ignore */ }
-  }
-
   function applyLibraryPayload(payload, { mergeCharts = [], keepActiveId = null, savedBaselines = null } = {}) {
     const entries = new Map();
     const charts = [];
     for (const item of (payload.charts || []).slice(0, 100)) {
       const chart = chartFromData(item.data, item.id);
-      // A shared sample keeps its entry: dropping it would orphan
-      // the collaboration link with no way to stop sharing.
-      if (!chart || (isSampleChart(chart) && !item.collab)) continue;
+      if (!chart) continue;
       charts.push(chart);
       entries.set(chart.id, {
         collab: item.collab || null,
@@ -6024,7 +5925,7 @@
     const hash = window.location.hash;
     const libraryMatch = hash.match(/^#library=([A-Za-z0-9_-]+)$/);
     const collabMatch = hash.match(/^#c=([A-Za-z0-9]{10})\.([A-Za-z0-9_-]{22})$/);
-    const shareMatch = /^#(?:chart=[A-Za-z0-9_-]+|s=[A-Za-z0-9]{10}\.[A-Za-z0-9_-]{22})$/.test(hash);
+    const shareMatch = /^#chart=[A-Za-z0-9_-]+$/.test(hash);
 
     // An explicit link in the address wins over a stored
     // collaboration session (a make-copy tab inherits the session
@@ -6061,7 +5962,7 @@
       restoreHistory(record.history);
       browsedLibraryCode = record.code;
       browsedChartId = state.activeChartId;
-      writeLibraryCache(); // persist a migrated single-library cache
+      writeLibraryCache();
       syncActiveRecord();
       lastIncomingRecords.set(record.code, recordJson(libraries.get(record.code)));
     }
@@ -6113,8 +6014,8 @@
         const known = libraries.get(code);
         await openLibrary(code, { keep: known ? known.keep : false });
         if (!known) {
-          // A toast was too easy to miss for a choice with
-          // data-loss stakes: ask, defaulting to remember,
+          // Ask rather than toast for a choice with data-loss
+          // stakes, defaulting to remember,
           // and require an answer (no Esc/backdrop dismissal).
           // Until Done, the library stays session-only, so
           // closing the tab first is the safe outcome.

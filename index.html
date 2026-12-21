@@ -12,7 +12,7 @@
   <div class="app-shell">
     <aside class="sidebar" aria-label="Seating chart controls">
       <section id="import-card" class="sidebar-card" aria-label="Import">
-        <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg><span>Import</span></div>
+        <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Import</span></div>
         <div class="strip-buttons">
           <button id="import-button" type="button">Load data file…</button>
           <button id="import-bgreco-url-button" type="button">Load bgreco URL…</button>
@@ -156,7 +156,7 @@
         </div>
         <div id="app-banner" class="app-banner" role="status" hidden></div>
         <section class="strip-card export-card" aria-label="Export">
-          <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span>Export</span></div>
+          <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg><span>Export</span></div>
           <div class="strip-buttons">
             <button id="export-button" type="button">Save data file…</button>
             <button id="save-link-button" type="button">Save link…</button>
@@ -298,7 +298,7 @@
       placeholder="Paste your library link"></textarea>
     <label class="check-row">
       <input id="library-keep-checkbox" type="checkbox" checked>
-      <span>remember in browser</span>
+      <span>Remember in browser</span>
     </label>
     <p class="hint">Uncheck to not remember it in this browser.</p>
     <p id="library-link-error" class="inline-error" role="alert" hidden></p>
@@ -374,7 +374,7 @@
     <p class="mode-instructions" id="remember-library-text"></p>
     <label class="check-row">
       <input id="remember-library-checkbox" type="checkbox" checked>
-      <span>remember in browser</span>
+      <span>Remember in browser</span>
     </label>
     <button id="remember-library-done-button" class="wide-button" type="button">Done</button>
   </dialog>
