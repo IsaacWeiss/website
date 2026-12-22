@@ -2,15 +2,17 @@
   'use strict';
 
   const Core = window.SeatingChartCore;
-  // The pre-library-link local library key is left untouched and
-  // unread: existing local libraries are not migrated.
   const GUEST_SESSION_KEY = 'orchestra-seating-chart:guest-session';
   const GUEST_MIRROR_KEY = 'orchestra-seating-chart:guest-mirror';
-  const LIBRARY_CACHE_KEY = 'orchestra-seating-chart:library-cache';
   const LIBRARIES_CACHE_KEY = 'orchestra-seating-chart:libraries-cache';
   const COLLAB_SESSION_KEY = 'orchestra-seating-chart:collab-session';
   const TAB_SELECTION_KEY = 'orchestra-seating-chart:tab-selection';
   const STORE_ENDPOINT = '/.netlify/functions/seating-store';
+  const ACCOUNT_ENDPOINT = '/.netlify/functions/seating-account';
+  const IDENTITY_ENDPOINT = '/.netlify/identity';
+  const IDENTITY_SESSION_KEY = 'orchestra-seating-chart:identity-session';
+  const IDENTITY_PENDING_KEY = 'orchestra-seating-chart:identity-pending';
+  const IDENTITY_SIGNOUT_KEY = 'orchestra-seating-chart:identity-signed-out-at';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   // bgreco's chair palette, in its original order.
   const PALETTE = [
@@ -46,13 +48,39 @@
     button.addEventListener('click', close);
     closeOnBackdrop(dialog, close);
   }
-  async function copyLink(input, successMessage) {
+  // Copy feedback lives on the button itself: "✓ Copied" for
+  // about two seconds, then back to the original label. The
+  // reserved width in CSS keeps link rows from shifting.
+  const copyTimers = new WeakMap();
+  function resetCopyButton(button) {
+    if (!button) return;
+    window.clearTimeout(copyTimers.get(button));
+    copyTimers.delete(button);
+    if (button.dataset.copyLabel) button.textContent = button.dataset.copyLabel;
+  }
+  function resetCopyButtons(root) {
+    if (!root) return;
+    root.querySelectorAll('.copy-button, .copy-all-button')
+      .forEach(resetCopyButton);
+  }
+  async function copyText(button, text, copiedLabel = '✓ Copied') {
+    if (!button.dataset.copyLabel) button.dataset.copyLabel = button.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      resetCopyButton(button);
+      return false;
+    }
+    button.textContent = copiedLabel;
+    window.clearTimeout(copyTimers.get(button));
+    copyTimers.set(button, window.setTimeout(
+      () => resetCopyButton(button), 2000));
+    return true;
+  }
+  async function copyLink(input, button) {
     input.focus();
     input.select();
-    try {
-      await navigator.clipboard.writeText(input.value);
-      showToast(successMessage);
-    } catch {
+    if (!await copyText(button, input.value)) {
       showToast('Copy failed; the link is selected for manual copying.');
     }
   }
@@ -61,6 +89,46 @@
       element.textContent = message || '';
       element.hidden = !message;
     };
+  }
+
+  const nowIso = () => new Date().toISOString();
+  function validTimestamp(value) {
+    return typeof value === 'string' && !Number.isNaN(Date.parse(value))
+      ? value : null;
+  }
+  function latestTimestamp(...values) {
+    return values.map(validTimestamp).filter(Boolean).sort().pop() || null;
+  }
+  function formatModified(value) {
+    const timestamp = validTimestamp(value);
+    if (!timestamp) return '';
+    const date = new Date(timestamp);
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return date.toLocaleString(undefined, {
+      month: 'short', day: 'numeric',
+      ...(sameYear ? {} : { year: 'numeric' }),
+      hour: 'numeric', minute: '2-digit'
+    });
+  }
+  function deadReasonText(reason, { active = false } = {}) {
+    if (reason === 'removed') {
+      return active
+        ? 'This library was removed from your Google account in another tab. It still exists online, but this copy can no longer save.'
+        : 'A library was removed from your Google account in another tab.';
+    }
+    if (reason === 'signed-out') {
+      return 'You signed out in another tab.';
+    }
+    if (reason === 'deleted') {
+      return active
+        ? 'This library was deleted in another tab.'
+        : 'A library was deleted in another tab.';
+    }
+    return 'This library link no longer works — the library may have been deleted.';
+  }
+  function normalizeDeadReason(reason) {
+    return ['deleted', 'removed', 'signed-out'].includes(reason)
+      ? reason : 'deleted';
   }
 
   function savedMap(charts) {
@@ -133,10 +201,31 @@
     catch { /* ignore */ }
   }
   let manageLibraryCode = null; // library Edit library… acts on
+  let shareLibraryCode = null; // library Share… acts on
+  // Google sign-in (Netlify Identity) only remembers library
+  // links; the magic link stays the mechanism underneath.
+  let identityUser = null; // { id, email } when signed in
+  let identitySession = null; // { accessToken, refreshToken, expiresAt }
+  let accountCodes = new Set(); // codes Google remembers for this user
+  let accountLibraries = []; // [{ code, name }] as Google remembers them
+  let accountSyncInFlight = null;
+  let accountRemovalInFlight = null;
+  let pendingIdentityAdoption = false;
+  let pendingRemoteSignOut = false;
+  // The last sign-out marker this tab has seen. Only a marker
+  // that changes while the tab is open is a sign-out to
+  // mirror; an old marker must not forget a magic-link
+  // library opened signed out afterwards.
+  let identitySignOutMarker = null;
+  try {
+    identitySignOutMarker =
+      window.localStorage.getItem(IDENTITY_SIGNOUT_KEY);
+  } catch { /* storage unavailable */ }
   let collabSession = null; // { id, key, baseUpdatedAt }
   let storageReady = false;
   let pendingSaveAfterOpen = false;
   let saveInFlight = false;
+  let lastSaveError = null;
   let mode = 'main';
   let printMode = false;
   let editingRowIndex = null;
@@ -186,6 +275,7 @@
   let lastIncomingCollab = null;
   let lastCollabSyncBase = null; // { stateHash, basedOn }
   let pendingTabSync = null;
+  let guestLibraryOpenInFlight = false;
   let pendingCollabSync = null;
   let tabSyncToastShown = false;
 
@@ -365,27 +455,6 @@
     return chartFromParsed(Core.parseBgrecoText(JSON.stringify(data)), id);
   }
 
-  // The removed sample chart, identified by its full fingerprint:
-  // title, notes, layout, and every fictional label must match
-  // exactly, so a user chart that merely shares the title (or was
-  // edited from the sample) is never purged. Copies saved before
-  // the sample was removed are dropped when a library or guest
-  // session loads; the purge reaches the server on the next save.
-  const SAMPLE_LABELS = [
-    ['Avery M.', 'Jordan P.', 'Maya R.', 'Noah S.', 'Priya K.', 'Sam T.', 'Elena V.', 'Ben H.', 'Clara D.', 'Diego F.', 'Grace L.'],
-    ['Henry W.', 'Isla N.', 'Jonah B.', 'Kira A.', 'Leo C.', 'Mina J.', 'Owen Q.', 'Ruth E.', 'Silas G.', 'Tara I.', 'Uma O.'],
-    ['Victor Y.', 'Wren Z.', 'Xavier U.', 'Yasmin A.', 'Zoe B.', 'Aaron C.', 'Bella D.', 'Caleb E.', 'Dana F.', 'Eli G.'],
-    ['Faith H.', 'Gabe I.', 'Hannah J.', 'Ivan K.', 'Julia L.', 'Kai M.', 'Luna N.', 'Micah O.', 'Nora P.']
-  ];
-  function isSampleChart(chart) {
-    return chart.title === '5th Grade Orchestra'
-      && chart.notes === 'Sample chart with fictional names. Click chairs to hide or show them; use Edit labels to replace each row’s list.'
-      && chart.straightRows === 1
-      && chart.rows.length === SAMPLE_LABELS.length
-      && chart.rows.every((row, index) => row.count === 12
-        && JSON.stringify(row.labels) === JSON.stringify(SAMPLE_LABELS[index]));
-  }
-
   function isPristineDefault(chart) {
     const fresh = createChart('New Band/Orchestra Chart');
     return JSON.stringify({ ...chart, id: fresh.id }) === JSON.stringify(fresh);
@@ -429,10 +498,6 @@
   function recordDirty(record) {
     if (library && record.code === library.code && appMode === 'library') return anyDirty();
     return (record.payload.charts || []).some((item) => recordChartDirty(record, item));
-  }
-  function anyLibraryDirty() {
-    syncActiveRecord();
-    return [...libraries.values()].some(recordDirty);
   }
   // Unsaved work anywhere except the chart currently showing:
   // other charts in this library, or any chart in another
@@ -500,14 +565,14 @@
     await saveLibraryChart();
   }
   elements.saveButton.addEventListener('click', saveChanges);
-  elements.discardButton.addEventListener('click', async () => {
-    if (!isDirty()) return;
+  async function revertActiveChart({ confirm = true, quiet = false } = {}) {
+    if (!isDirty()) return true;
     const chart = activeChart();
     const saved = savedCharts.get(chart.id);
     const message = saved
       ? `Revert unsaved changes to “${chart.title}” and go back to the last saved version?`
       : `Revert “${chart.title}”? It has never been saved, so this removes it.`;
-    if (!(await confirmAction(message, { confirmLabel: 'Revert' }))) return;
+    if (confirm && !(await confirmAction(message, { confirmLabel: 'Revert' }))) return false;
     if (saved) {
       state.charts = state.charts.map((item) => item.id === chart.id ? JSON.parse(saved) : item);
     } else {
@@ -534,8 +599,10 @@
     revertedStack.rev = (revertedStack.rev || 0) + 1;
     resetMode();
     render();
-    showToast('Changes reverted.');
-  });
+    if (!quiet) showToast('Changes reverted.');
+    return true;
+  }
+  elements.discardButton.addEventListener('click', () => revertActiveChart());
 
   function resetMode() {
     mode = 'main';
@@ -548,7 +615,7 @@
   }
 
   function clone(value) {
-    return JSON.parse(JSON.stringify(value));
+    return structuredClone(value);
   }
 
   const HISTORY_MAX_ENTRIES = 100;
@@ -750,10 +817,28 @@
     enforceHistoryCap(stacks);
     return true;
   }
-  function recordHistory(before, after) {
-    return pushHistoryEntry(historyStacks,
+  // The single undo entry point. Every undoable change —
+  // active-chart edits, imports/loads, text edits, and
+  // add/delete in a browsed library — describes itself as a
+  // before/after pair of chart-list states, and transact
+  // diffs them into one per-chart history entry. New chart
+  // operations (however exotic their contents) only need to
+  // produce the after state; they do not push history
+  // themselves. Returns false when nothing actually changed,
+  // so no entry is pushed and redo survives.
+  function transact(before, after, stacks = historyStacks) {
+    return pushHistoryEntry(stacks,
       after.activeChartId, before.activeChartId,
       historyDiff(before, after));
+  }
+  // A library record as a chart-list state, for transact.
+  function recordState(record, activeChartId = record.payload.activeChartId) {
+    return {
+      activeChartId,
+      charts: (record.payload.charts || [])
+        .map((item) => chartFromData(item.data, item.id))
+        .filter(Boolean)
+    };
   }
 
   // Canonical form for change detection: a slot holding only
@@ -784,6 +869,28 @@
     return JSON.stringify(copy);
   }
 
+  function touchLibraryModified(chartIds = [], when = nowIso()) {
+    if (appMode !== 'library' || !library) return;
+    library.modifiedAt = when;
+    for (const id of chartIds) {
+      const entry = library.entries.get(id)
+        || { collab: null, collabUpdatedAt: null, modifiedAt: null };
+      entry.modifiedAt = when;
+      library.entries.set(id, entry);
+    }
+  }
+  function touchRecordModified(record, chartIds = [], when = nowIso()) {
+    if (!record) return;
+    record.modifiedAt = when;
+    if (record.payload) record.payload.modifiedAt = when;
+    for (const item of (record.payload && record.payload.charts) || []) {
+      if (chartIds.includes(item.id)) item.modifiedAt = when;
+    }
+    if (library && record.code === library.code) {
+      touchLibraryModified(chartIds, when);
+    }
+  }
+
   // Returns false when the mutator changed nothing: no undo entry
   // is pushed and redo survives. The success message is then
   // replaced by noOpMessage, if one was given.
@@ -797,7 +904,8 @@
       if (noOpMessage) showToast(noOpMessage);
       return false;
     }
-    recordHistory(before, state);
+    transact(before, state);
+    touchLibraryModified([state.activeChartId]);
     render();
     if (message) showToast(message);
     return true;
@@ -808,7 +916,10 @@
       && nextState.activeChartId !== state.activeChartId) {
       library.sharedActiveChartId = nextState.activeChartId;
     }
-    recordHistory(clone(state), nextState);
+    const beforeState = clone(state);
+    transact(beforeState, nextState);
+    touchLibraryModified(Object.keys(historyDiff(beforeState, nextState))
+      .filter((id) => nextState.charts.some((chart) => chart.id === id)));
     state = nextState;
     resetMode();
     render();
@@ -850,7 +961,7 @@
         if (chart) {
           charts.splice(Math.max(0, Math.min(item.index, charts.length)), 0, chart);
           if (appMode === 'library' && library && !library.entries.has(id)) {
-            library.entries.set(id, { collab: null, collabUpdatedAt: null });
+            library.entries.set(id, { collab: null, collabUpdatedAt: null, modifiedAt: null });
           }
         }
       }
@@ -875,6 +986,8 @@
       ? 'colors' : 'main';
     editingRowIndex = null;
     labelPreviewSize = null;
+    touchLibraryModified(Object.keys(entry.charts)
+      .filter((id) => charts.some((chart) => chart.id === id)));
     render();
     showToast(doneMessage);
   }
@@ -889,7 +1002,7 @@
     toastTimer = window.setTimeout(() => {
       elements.toast.classList.remove('visible');
       toastMeta = null;
-    }, 3600);
+    }, 5000);
   }
 
   function ensureSlot(chart, rowIndex, columnIndex) {
@@ -951,20 +1064,29 @@
     elements.makeCopyButton.hidden = appMode !== 'collab';
     // Collaborators fork with Make your own copy… instead of
     // sharing a snapshot of someone else's chart.
-    elements.shareSnapshotButton.hidden = appMode === 'collab';
+    elements.saveLinkButton.hidden = appMode === 'collab';
     elements.importCard.hidden = appMode === 'collab';
     elements.controlsSlot.classList.toggle('guest-slot', appMode === 'guest');
     elements.topStrip.classList.toggle('collab-strip', appMode === 'collab');
     // Guests preserve work via Export or Sync directly; a Save
     // button would only open a menu of those same options.
-    // Ctrl/Cmd+S still opens that dialog as a keyboard courtesy.
+    // Ctrl/Cmd+S opens that dialog as a keyboard courtesy.
     // Revert is hidden too: a guest chart was never saved, so
-    // reverting just discards it — Reset chart… is the single
-    // start-over, and Undo covers the rest.
+    // reverting just discards it. Undo covers start-over.
     elements.saveButton.hidden = appMode === 'guest';
     elements.discardButton.hidden = appMode === 'guest';
     elements.syncCard.hidden = appMode === 'collab';
     elements.loadLibraryButton.hidden = appMode !== 'guest';
+    // SVG elements do not reflect the hidden property to the
+    // attribute, so toggle the attribute itself.
+    elements.libraryGoogleIcon.toggleAttribute('hidden', !identityUser);
+    elements.chartLibraryButton.querySelector('.book-icon')
+      .toggleAttribute('hidden', Boolean(identityUser));
+    elements.savedWithGoogleBadge.hidden = !identityUser;
+    elements.librarySignOutButton.hidden = !identityUser;
+    // An Open dialog left up while sign-in state changes in
+    // another tab follows the new state too.
+    if (elements.loadLibraryDialog.open) refreshLoadLibraryDialog();
     elements.saveLibraryButton.hidden = appMode !== 'guest';
     if (appMode === 'library' && library) {
       elements.libraryNameLabel.textContent = library.name;
@@ -974,17 +1096,19 @@
       const libraryLabel = `${library.name} ▾${other ? ', unsaved changes in another chart' : ''}`;
       elements.chartLibraryButton.setAttribute('aria-label', libraryLabel);
       elements.chartLibraryButton.title = other
-        ? 'Unsaved changes in another chart' : '';
+        ? 'Unsaved changes in another chart'
+        : identityUser && identityUser.email
+          ? `Signed in as ${identityUser.email}` : '';
     }
     elements.getCollabLinkButton.disabled = appMode !== 'library' || dead;
     const shared = appMode === 'library' && !dead
       && library.entries.get(state.activeChartId)?.collab;
     elements.getCollabLinkLabel.textContent = shared
-      ? 'Shared collaboration link…' : 'Share collaboration link…';
+      ? 'Shared access…' : 'Share access…';
     elements.getCollabLinkButton.classList.toggle('shared-active', Boolean(shared));
     if (shared) {
       elements.getCollabLinkButton.setAttribute('aria-label',
-        'Shared collaboration link… Everyone with the link can edit.');
+        'Shared access… Everyone with the link can edit.');
     } else {
       elements.getCollabLinkButton.removeAttribute('aria-label');
     }
@@ -1011,7 +1135,7 @@
       banner.hidden = false;
     } else if (dead) {
       banner.append(document.createTextNode(
-        'This library link no longer works — the library may have been deleted. '));
+        `${deadReasonText(library.deadReason, { active: true })} `));
       addButton('Open library…', () => openLoadLibraryDialog());
       banner.append(document.createTextNode(' with a library link; your charts here will merge into it.'));
       banner.hidden = false;
@@ -1056,14 +1180,34 @@
       return state.charts.map((chart) => ({
         chart,
         collab: library.entries.get(chart.id)?.collab || null,
+        modifiedAt: library.entries.get(chart.id)?.modifiedAt || null,
         dirty: chartDirty(chart)
       }));
     }
     return (record.payload.charts || []).map((item) => ({
       chart: chartFromData(item.data, item.id),
       collab: item.collab || null,
+      modifiedAt: item.modifiedAt || null,
       dirty: recordChartDirty(record, item)
     })).filter((entry) => entry.chart);
+  }
+  // The name text truncates; the red unsaved dot is a
+  // separate flex item, so a long name can never push it
+  // out of the row or clip it away.
+  function nameWithUnsavedDot(label, dirty) {
+    const name = document.createElement('span');
+    name.className = 'chart-file-name';
+    const text = document.createElement('span');
+    text.className = 'chart-file-name-text';
+    text.textContent = label;
+    name.append(text);
+    if (dirty) {
+      const dot = document.createElement('span');
+      dot.className = 'unsaved-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      name.append(dot);
+    }
+    return name;
   }
   function renderLibraryPanel() {
     if (appMode !== 'library' || !library) return;
@@ -1096,28 +1240,39 @@
       if (isActive) row.setAttribute('aria-current', 'true');
       const text = document.createElement('span');
       text.className = 'chart-file-text';
-      const name = document.createElement('span');
-      name.className = 'chart-file-name';
-      name.textContent = item.payload.name || 'My charts';
-      if (recordDirty(item)) {
-        const dot = document.createElement('span');
-        dot.className = 'unsaved';
-        dot.textContent = ' •';
-        name.append(dot);
-      }
+      const name = nameWithUnsavedDot(
+        item.payload.name || 'My charts', recordDirty(item));
       const meta = document.createElement('span');
       meta.className = 'chart-file-meta library-file-meta';
+      const deadLabel = item.deadReason === 'removed'
+        ? 'removed from account'
+        : item.deadReason === 'deleted' ? 'deleted' : 'link no longer works';
       const count = (item.payload.charts || []).length;
+      const modified = formatModified(latestTimestamp(
+        item.modifiedAt, item.payload.modifiedAt, item.baseUpdatedAt,
+        ...(item.payload.charts || []).map((chart) => chart.modifiedAt)));
       const metaPrefix = document.createElement('span');
+      metaPrefix.className = 'library-meta-prefix';
       metaPrefix.textContent =
-        `${count} chart${count === 1 ? '' : 's'}${isActive ? ' · current' : ''} ·`;
+        `${count} chart${count === 1 ? '' : 's'}`
+        + (modified ? ` · ${modified}` : '')
+        + (isActive ? ' · current' : '');
       meta.append(metaPrefix);
+      // Signed in, Google remembering is the state that
+      // matters; there is no remember checkbox in the switcher.
+      if (identityUser) {
+        if (item.dead) {
+          const deadState = document.createElement('span');
+          deadState.textContent = ` · ${deadLabel}`;
+          meta.append(deadState);
+        }
+      } else {
       const remember = document.createElement('input');
       remember.type = 'checkbox';
       remember.className = 'library-remember-checkbox';
       remember.checked = Boolean(item.keep);
       remember.setAttribute('aria-label',
-        `remember in browser: ${item.payload.name || 'My charts'}`);
+        `Remember in browser: ${item.payload.name || 'My charts'}`);
       remember.addEventListener('click', (event) => event.stopPropagation());
       remember.addEventListener('change', () => {
         item.keep = remember.checked;
@@ -1133,14 +1288,18 @@
         { rememberCode: item.code, keep: remember.checked });
       });
       const metaState = document.createElement('span');
-      metaState.textContent = 'remember in browser'
-        + (item.dead ? ' · link no longer works' : '');
-      meta.append(remember, metaState);
+      metaState.textContent = 'Remember in browser'
+        + (item.dead ? ` · ${deadLabel}` : '');
+      const rememberControl = document.createElement('span');
+      rememberControl.className = 'library-remember-control';
+      rememberControl.append(remember, metaState);
+      meta.append(rememberControl);
+      }
       text.append(name, meta);
       row.append(text);
-      // Edit… only on the current library: renaming or
-      // deleting another library means switching to it first.
-      if (isActive) {
+      // Edit… and Share… act on the browsed library, whether
+      // or not it is the one currently open.
+      if (item.code === browsedLibraryCode) {
         const actions = document.createElement('span');
         actions.className = 'library-row-actions';
         const edit = document.createElement('button');
@@ -1151,11 +1310,19 @@
           event.stopPropagation();
           openManageLibraryDialog(item.code);
         });
-        actions.append(edit);
+        const share = document.createElement('button');
+        share.type = 'button';
+        share.textContent = 'Share…';
+        share.setAttribute('aria-label', `Share library ${item.payload.name || 'My charts'}`);
+        share.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openShareLibraryDialog(item.code);
+        });
+        actions.append(edit, share);
         row.append(actions);
       }
       row.setAttribute('aria-label',
-        `${item.payload.name || 'My charts'}${isActive ? ', current library' : ''}${recordDirty(item) ? ', unsaved changes' : ''}${item.keep ? ', remember in browser' : ', do not remember in browser'}`);
+        `${item.payload.name || 'My charts'}${isActive ? ', current library' : ''}${recordDirty(item) ? ', unsaved changes' : ''}${modified ? `, modified ${modified}` : ''}${identityUser ? '' : item.keep ? ', remember in browser' : ', do not remember in browser'}`);
       row.addEventListener('click', () => {
         browsedLibraryCode = item.code;
         browsedChartId = null;
@@ -1168,8 +1335,7 @@
     elements.browsedLibraryName.textContent = record.payload.name || 'My charts';
     elements.chartLibraryCount.textContent =
       `${charts.length} chart${charts.length === 1 ? '' : 's'}`;
-    elements.browsedLibraryNote.hidden = record.code === library.code;
-    elements.chartLibrary.replaceChildren(...charts.map(({ chart, collab, dirty }) => {
+    elements.chartLibrary.replaceChildren(...charts.map(({ chart, collab, modifiedAt, dirty }) => {
       // A div, not a button: the shared-live box inside is
       // itself a button, and buttons cannot nest.
       const row = document.createElement('div');
@@ -1190,27 +1356,28 @@
       icon.textContent = '𝄞';
       const text = document.createElement('span');
       text.className = 'chart-file-text';
-      const name = document.createElement('span');
-      name.className = 'chart-file-name';
-      name.textContent = `${chart.title || 'Untitled chart'}${dirty ? ' •' : ''}`;
+      const name = nameWithUnsavedDot(
+        chart.title || 'Untitled chart', dirty);
       const meta = document.createElement('span');
       meta.className = 'chart-file-meta';
-      meta.textContent = `${chart.rows.length} rows · ${Core.visibleChairCount(chart)} chairs`;
+      const modified = formatModified(modifiedAt);
+      meta.textContent = `${chart.rows.length} rows · ${Core.visibleChairCount(chart)} chairs`
+        + (modified ? ` · ${modified}` : '');
       text.append(name, meta);
       row.append(icon, text);
       if (collab) {
         // Exact duplicate of the sync card's Shared
-        // collaboration link… button, for this chart:
+        // access… button, for this chart:
         // opening it switches to this library/chart first
         // (browsed library included), then the same dialog.
         const box = document.createElement('button');
         box.type = 'button';
         box.className = 'shared-live-box';
         box.setAttribute('aria-label',
-          `Shared collaboration link for ${chart.title || 'Untitled chart'}. Everyone with the link can edit.`);
+          `Shared access for ${chart.title || 'Untitled chart'}. Everyone with the link can edit.`);
         const people = elements.getCollabLinkButton
           .querySelector('.people-icon').cloneNode(true);
-        box.append(people, document.createTextNode('Shared collaboration link…'));
+        box.append(people, document.createTextNode('Shared access…'));
         box.addEventListener('click', (event) => {
           event.stopPropagation();
           openBrowsedChart(chart.id, true);
@@ -1219,7 +1386,7 @@
         row.append(box);
       }
       row.setAttribute('aria-label',
-        `${chart.title || 'Untitled chart'}${dirty ? ', unsaved' : ''}${collab ? ', shared collaboration link' : ''}`);
+        `${chart.title || 'Untitled chart'}${dirty ? ', unsaved' : ''}${modified ? `, modified ${modified}` : ''}${collab ? ', shared access' : ''}`);
       row.addEventListener('click', () => openBrowsedChart(chart.id));
       return row;
     }));
@@ -1331,9 +1498,11 @@
       removeButton.type = 'button';
       removeButton.className = 'remove-row-button';
       removeButton.textContent = '×';
-      removeButton.title = `Remove row ${rowIndex + 1}`;
-      removeButton.setAttribute('aria-label', `Remove row ${rowIndex + 1}`);
-      removeButton.disabled = chart.rows.length === 1;
+      const removeLabel = chart.rows.length === 1
+        ? 'Remove all chairs'
+        : `Remove row ${rowIndex + 1}`;
+      removeButton.title = removeLabel;
+      removeButton.setAttribute('aria-label', removeLabel);
       removeButton.addEventListener('click', () => removeRow(rowIndex));
 
       wrapper.append(label, input, editButton, removeButton);
@@ -1423,8 +1592,8 @@
     // Neither dimension is capped at the nominal viewBox size:
     // with many rows (or very dense arc rows) the chart extends
     // past it, and capping would clip the back rows and arc ends
-    // instead of shrinking the whole chart to fit. Print already
-    // works this way. Chair geometry is unchanged, so a very
+    // instead of shrinking the whole chart to fit. Chair
+    // geometry is unchanged, so a very
     // wide straight row still overlaps at its fixed endpoints.
     const width = Math.max(900, maxX - minX + 40);
     const height = Math.max(420, maxY - minY + 40);
@@ -1828,8 +1997,25 @@
 
   async function removeRow(rowIndex) {
     const chart = activeChart();
-    if (chart.rows.length === 1) return;
     const row = chart.rows[rowIndex];
+    if (chart.rows.length === 1) {
+      // The last row stays (a chart always has a row), but its
+      // chairs can all be removed: count goes to 0.
+      const hasSlotState = Object.keys(chart.slots || {}).length > 0
+        || Object.keys(chart.sharedStands || {}).length > 0;
+      if (row.count === 0 && !row.labels.length && !hasSlotState) {
+        showToast('This row already has no chairs.');
+        return;
+      }
+      if (row.labels.length && !(await confirmAction(`Remove all chairs in row ${rowIndex + 1} and its ${row.labels.length} labels?`, { confirmLabel: 'Remove chairs' }))) return;
+      commit((mutableChart) => {
+        mutableChart.rows[rowIndex].count = 0;
+        mutableChart.rows[rowIndex].labels = [];
+        mutableChart.slots = {};
+        mutableChart.sharedStands = {};
+      }, 'All chairs removed.');
+      return;
+    }
     if (row.labels.length && !(await confirmAction(`Remove row ${rowIndex + 1} and its ${row.labels.length} labels?`, { confirmLabel: 'Remove row' }))) return;
     commit((mutableChart) => {
       mutableChart.rows.splice(rowIndex, 1);
@@ -1941,7 +2127,7 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function selectChart(chartId) {
+  function selectChart(chartId, { refreshShared = true } = {}) {
     catchUpTabSync();
     if (!state.charts.some((item) => item.id === chartId)) return;
     state.activeChartId = chartId;
@@ -1953,7 +2139,8 @@
     }
     resetMode();
     render();
-    if (appMode === 'library' && library.entries.get(chartId)?.collab) {
+    if (refreshShared && appMode === 'library'
+      && library.entries.get(chartId)?.collab) {
       refreshSharedChart(chartId).catch(() => {});
     }
   }
@@ -2030,6 +2217,10 @@
     closeLibraryDialog();
     openSaveLibraryDialog();
   });
+  elements.librarySignOutButton.addEventListener('click', () => {
+    closeLibraryDialog();
+    startSignOut();
+  });
 
   // New/Duplicate/Delete act on the browsed library. In a
   // non-active library they edit its record (unsaved, like any
@@ -2040,14 +2231,15 @@
     if (record.code === library.code) {
       replaceState({ ...state, activeChartId: chart.id, charts: [...state.charts, chart] }, message);
     } else {
-      const previousActiveId = record.payload.activeChartId;
+      const before = recordState(record,
+        record.payload.activeChartId || chart.id);
       record.payload.charts.push({
         id: chart.id, data: Core.chartToBgrecoData(chart),
-        collab: null, collabUpdatedAt: null
+        collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
       });
       record.history = sanitizeHistory(record.history, { deep: false });
-      pushHistoryEntry(record.history, chart.id,
-        previousActiveId || chart.id, { [chart.id]: null });
+      transact(before, recordState(record, chart.id), record.history);
+      touchRecordModified(record, [chart.id]);
       writeLibraryCache();
       render();
       if (message) showToast(message);
@@ -2071,7 +2263,7 @@
   elements.duplicateChartButton.addEventListener('click', () => {
     const record = browsedRecord();
     const source = browsedCharts(record).find((entry) => entry.chart.id === browsedChartId);
-    if (!source) return;
+    if (!source) { showToast('Select a chart first.'); return; }
     const chart = clone(source.chart);
     chart.id = makeId('chart');
     chart.title = `${chart.title || 'Untitled chart'} copy`;
@@ -2092,11 +2284,13 @@
         id: item.id,
         data: Core.chartToBgrecoData(JSON.parse(saved)),
         collab: item.collab || null,
-        collabUpdatedAt: item.collabUpdatedAt || null
+        collabUpdatedAt: item.collabUpdatedAt || null,
+        modifiedAt: item.modifiedAt || null
       });
     }
     const payloadObject = {
       name: record.payload.name,
+      modifiedAt: nowIso(),
       activeChartId: charts.some((c) => c.id === record.payload.activeChartId)
         ? record.payload.activeChartId : (charts[0] && charts[0].id) || null,
       charts
@@ -2135,6 +2329,8 @@
       payload = await put(true);
     }
     record.baseUpdatedAt = payload.updatedAt;
+    record.modifiedAt = payloadObject.modifiedAt;
+    if (record.payload) record.payload.modifiedAt = payloadObject.modifiedAt;
     return true;
   }
 
@@ -2155,14 +2351,18 @@
     const record = browsedRecord();
     if (!record) return;
     const source = browsedCharts(record).find((entry) => entry.chart.id === browsedChartId);
-    if (!source) return;
+    if (!source) { showToast('Select a chart first.'); return; }
     const chart = source.chart;
+    const isLastChart = browsedCharts(record).length === 1;
     const collab = record.dead ? source.collab
       : await latestCollabFor(record.code, chart.id, source.collab);
     const sharedNote = collab
       ? ' This breaks its collaboration link for everyone.' : '';
     const undoNote = ' This can be undone.';
-    if (!(await confirmAction(`Delete “${chart.title}”?${sharedNote}${undoNote}`,
+    const lastNote = isLastChart
+      ? ' This is the last chart, so the library will be empty on the server until you save the fresh chart that replaces it.'
+      : '';
+    if (!(await confirmAction(`Delete “${chart.title}”?${sharedNote}${lastNote}${undoNote}`,
       { confirmLabel: 'Delete' }))) return;
 
     if (record.code !== library.code) {
@@ -2190,9 +2390,7 @@
           });
         }
       }
-      const deletedIndex = record.payload.charts
-        .findIndex((item) => item.id === chart.id);
-      const beforeActiveId = record.payload.activeChartId;
+      const before = recordState(record);
       record.payload.charts = record.payload.charts.filter((item) => item.id !== chart.id);
       if (record.saved) delete record.saved[chart.id];
       let freshChart = null;
@@ -2200,25 +2398,24 @@
         freshChart = createChart('New Band/Orchestra Chart');
         record.payload.charts.push({
           id: freshChart.id, data: Core.chartToBgrecoData(freshChart),
-          collab: null, collabUpdatedAt: null
+          collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
         });
-        record.saved = record.saved || {};
-        record.saved[freshChart.id] = JSON.stringify(freshChart);
+        // No saved baseline: the server library is empty
+        // until this fresh chart is saved.
+        if (record.saved) delete record.saved[freshChart.id];
       }
       if (!record.payload.charts.some((item) => item.id === record.payload.activeChartId)) {
         record.payload.activeChartId = record.payload.charts[0].id;
       }
       record.history = sanitizeHistory(record.history, { deep: false });
-      const deleteCharts = {
-        [chart.id]: {
-          chart: JSON.parse(canonicalChart(chart)), index: deletedIndex
-        }
-      };
-      if (freshChart) deleteCharts[freshChart.id] = null;
-      pushHistoryEntry(record.history, record.payload.activeChartId,
-        beforeActiveId === chart.id
-          ? chart.id : record.payload.activeChartId,
-        deleteCharts);
+      // Undo lands on the deleted chart if it was the open
+      // one; otherwise it stays where the user is.
+      const beforeView = before.activeChartId === chart.id
+        ? chart.id : record.payload.activeChartId;
+      transact({ ...before, activeChartId: beforeView },
+        recordState(record), record.history);
+      touchRecordModified(record,
+        freshChart ? [freshChart.id] : []);
       browsedChartId = record.payload.activeChartId;
       writeLibraryCache();
       render();
@@ -2262,20 +2459,33 @@
 
     const deletedIndex = state.charts.findIndex((item) => item.id === chart.id);
     const charts = state.charts.filter((item) => item.id !== chart.id);
-    // Deleting the last chart leaves a fresh default chart in its
-    // place, starting clean like the revert path above.
+    // Deleting the last chart leaves a fresh default chart
+    // on screen as unsaved work; the server library stays
+    // empty until that chart is saved.
     if (!charts.length) {
       const fresh = createChart('New Band/Orchestra Chart');
       charts.push(fresh);
-      savedCharts.set(fresh.id, JSON.stringify(fresh));
+      savedCharts.delete(fresh.id);
+      library.entries.set(fresh.id, {
+        collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
+      });
     }
     const nextChart = chart.id === state.activeChartId
       ? charts[Math.min(deletedIndex, charts.length - 1)]
       : charts.find((item) => item.id === state.activeChartId) || charts[0];
     savedCharts.delete(chart.id);
     browsedChartId = nextChart.id;
-    replaceState({ ...state, activeChartId: nextChart.id, charts }, 'Chart deleted.');
+    replaceState({ ...state, activeChartId: nextChart.id, charts },
+      isLastChart
+        ? 'Chart deleted. The library is empty until you save this fresh chart.'
+        : 'Chart deleted.');
+    touchLibraryModified([]);
     writeLibraryCache();
+    if (isLastChart) {
+      // Show the fresh unsaved chart and the toast instead
+      // of leaving an identical-looking row in the switcher.
+      closeLibraryDialog();
+    }
   });
 
   function beginTextEdit() {
@@ -2288,7 +2498,7 @@
     textEditSnapshot = null;
     if (snapshot.chartId !== state.activeChartId) return;
     if (JSON.stringify(snapshot.state) === JSON.stringify(state)) return;
-    recordHistory(snapshot.state, state);
+    transact(snapshot.state, state);
     const history = historyStacks[state.activeChartId];
     elements.undoButton.disabled = !(history && history.undo.length);
     elements.redoButton.disabled = !(history && history.redo.length);
@@ -2300,10 +2510,14 @@
   elements.chartTitle.addEventListener('input', () => {
     const chart = activeChart();
     chart.title = elements.chartTitle.value;
+    touchLibraryModified([chart.id]);
     updateSaveUi();
     renderHeader(chart);
     const selectedRow = elements.chartLibrary.querySelector('.chart-file.selected .chart-file-name');
-    if (selectedRow) selectedRow.textContent = chart.title || 'Untitled chart';
+    if (selectedRow) {
+      selectedRow.replaceWith(nameWithUnsavedDot(
+        chart.title || 'Untitled chart', chartDirty(chart)));
+    }
     updateDocumentTitle(chart);
   });
 
@@ -2312,6 +2526,7 @@
   elements.chartNotes.addEventListener('input', () => {
     const chart = activeChart();
     chart.notes = elements.chartNotes.value;
+    touchLibraryModified([chart.id]);
     elements.printedNotes.textContent = chart.notes;
     elements.notesCard.classList.toggle('notes-empty', chart.notes.trim() === '');
     updateSaveUi();
@@ -2413,6 +2628,300 @@
     window.print();
   }
   elements.printButton.addEventListener('click', printChart);
+
+  // Download PDF: vendored jsPDF + svg2pdf.js (src/vendor/,
+  // MIT; see LICENSE-*.txt there), loaded lazily on first use
+  // so the editor itself stays light. They render the print
+  // view of the chart SVG as true vectors. Standard PDF fonts
+  // cover WinAnsi; text outside WinAnsi switches the whole
+  // document to embedded DejaVu (also vendored, fetched only
+  // then), which covers Hebrew/Greek/Cyrillic/Arabic etc.
+  // Scripts DejaVu lacks (e.g. CJK) still cannot render.
+  let pdfLibrariesPromise = null;
+  function loadVendorScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(`Could not load ${src}`));
+      document.head.append(script);
+    });
+  }
+  function ensurePdfLibraries() {
+    if (!pdfLibrariesPromise) {
+      pdfLibrariesPromise = (async () => {
+        if (!window.jspdf?.jsPDF) await loadVendorScript('vendor/jspdf.umd.min.js');
+        // svg2pdf.js patches jsPDF's prototype with doc.svg().
+        await loadVendorScript('vendor/svg2pdf.umd.min.js');
+        // RTL shaping/reordering for PDF text (see
+        // vendor/bidi-visual-order.js).
+        if (!window.bidiVisualOrder) {
+          await loadVendorScript('vendor/bidi.min.js');
+          await loadVendorScript('vendor/arabic-reshaper.js');
+          await loadVendorScript('vendor/bidi-visual-order.js');
+        }
+        if (!window.jspdf?.jsPDF) throw new Error('jsPDF did not load');
+      })().catch((error) => { pdfLibrariesPromise = null; throw error; });
+    }
+    return pdfLibrariesPromise;
+  }
+
+  const PDF_WINANSI_EXTRA = new Set([
+    0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021,
+    0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x017d, 0x2018,
+    0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc,
+    0x2122, 0x0161, 0x203a, 0x0153, 0x017e, 0x0178
+  ]);
+  function pdfNeedsEmbeddedFont(text) {
+    for (const char of String(text)) {
+      const code = char.codePointAt(0);
+      if (code > 0xff && !PDF_WINANSI_EXTRA.has(code)) return true;
+    }
+    return false;
+  }
+  // jsPDF/svg2pdf.js draw text left-to-right with no bidi
+  // shaping, so RTL runs are converted to visual order (and
+  // Arabic shaped) first. Display is correct; PDF text
+  // extraction of RTL runs returns that visual order.
+  const pdfBidiFix = (text) => window.bidiVisualOrder(text);
+  async function pdfEmbedFonts(doc) {
+    const fonts = [
+      ['DejaVuSans.ttf', 'DejaVuSans', 'normal'],
+      ['DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold']
+    ];
+    for (const [file, family, style] of fonts) {
+      const response = await fetch(`vendor/${file}`);
+      if (!response.ok) throw new Error(`Could not load vendor/${file}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      doc.addFileToVFS(file, btoa(binary));
+      doc.addFont(file, family, style);
+    }
+  }
+
+  // Clone the print-view SVG and make it self-describing for
+  // svg2pdf.js: drop what print CSS hides, inline the computed
+  // presentation styles, and name PDF fonts explicitly.
+  function pdfChartSvgClone(embedded) {
+    const original = elements.chartSvg;
+    const clone = original.cloneNode(true);
+    const originals = [original, ...original.querySelectorAll('*')];
+    const clones = [clone, ...clone.querySelectorAll('*')];
+    const props = ['fill', 'stroke', 'stroke-width', 'stroke-linecap',
+      'stroke-linejoin', 'opacity', 'font-family', 'font-size', 'font-weight',
+      'text-anchor', 'paint-order'];
+    clones.forEach((element, index) => {
+      const style = getComputedStyle(originals[index]);
+      props.forEach((prop) => {
+        let value = style.getPropertyValue(prop);
+        // svg2pdf.js parses hex colors reliably; computed
+        // styles come back as rgb().
+        const rgb = value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (rgb) {
+          value = `#${rgb.slice(1).map((n) => Number(n)
+            .toString(16).padStart(2, '0')).join('')}`;
+        }
+        if (value) element.setAttribute(prop, value);
+      });
+      element.removeAttribute('tabindex');
+      element.removeAttribute('role');
+      element.removeAttribute('aria-label');
+      element.removeAttribute('data-focus-id');
+    });
+    clone.querySelectorAll('title, desc').forEach((el) => el.remove());
+    // What @media print hides: hidden chairs, off stands and
+    // their target boxes, disabled podium, empty legend.
+    clone.querySelectorAll(
+      '.hidden-chair, .stand-target.off, .stand-target rect, '
+      + '.podium.disabled, .stand-legend.no-enabled-stands'
+    ).forEach((el) => el.remove());
+    clone.querySelectorAll('*').forEach((el) => el.removeAttribute('class'));
+    // Stand/podium/legend text is Georgia in CSS, chair labels
+    // Verdana (both inlined above). Map both to PDF font names.
+    clone.querySelectorAll('text').forEach((text) => {
+      const family = text.getAttribute('font-family') || '';
+      const serif = /Georgia|Times|serif/.test(family)
+        || text.textContent === '×' || text.textContent === 'Podium'
+        || text.textContent.startsWith('× =');
+      const pdfFamily = embedded
+        ? 'DejaVuSans'
+        : (serif ? 'times' : 'helvetica');
+      text.setAttribute('font-family', pdfFamily);
+      text.querySelectorAll('*').forEach((el) =>
+        el.setAttribute('font-family', pdfFamily));
+      if (serif) text.setAttribute('font-weight', '700');
+      // svg2pdf.js ignores paint-order, so the white label halo
+      // would paint over the fill. Duplicate it underneath and
+      // drop the stroke from the top copy instead.
+      const halo = text.getAttribute('stroke');
+      if (halo && halo !== 'none') {
+        const under = text.cloneNode(true);
+        under.setAttribute('fill', halo);
+        under.querySelectorAll('*').forEach((el) => {
+          el.setAttribute('fill', halo);
+          el.setAttribute('stroke', halo);
+        });
+        text.before(under);
+        [text, ...text.querySelectorAll('*')].forEach((el) => {
+          el.removeAttribute('stroke');
+          el.removeAttribute('stroke-width');
+          el.removeAttribute('paint-order');
+        });
+      }
+    });
+    if (embedded) {
+      clone.querySelectorAll('text').forEach((text) => {
+        text.childNodes.forEach((node) => {
+          if (node.nodeType === 3) node.textContent = pdfBidiFix(node.textContent);
+          node.childNodes?.forEach((child) => {
+            if (child.nodeType === 3) child.textContent = pdfBidiFix(child.textContent);
+          });
+        });
+      });
+    }
+    clone.removeAttribute('id');
+    clone.removeAttribute('class');
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    return clone;
+  }
+
+  async function buildChartPdf(chart) {
+    await ensurePdfLibraries();
+    const { jsPDF } = window.jspdf;
+    const pageWidth = 792; // US Letter landscape, points
+    const pageHeight = 612;
+    const margin = 25.2; // 0.35in, as in print CSS
+    const contentWidth = pageWidth - margin * 2;
+    const viewBox = elements.chartSvg.getAttribute('viewBox')
+      .split(/\s+/).map(Number);
+    const [, , vbWidth, vbHeight] = viewBox;
+    const title = chart.title || '';
+    const embedded = pdfNeedsEmbeddedFont(
+      `${title}\n${chart.notes}\n${elements.chartSvg.textContent}`);
+    const doc = new jsPDF({
+      orientation: 'landscape', unit: 'pt',
+      format: [pageWidth, pageHeight], compress: true
+    });
+    if (embedded) await pdfEmbedFonts(doc);
+    const titleFont = embedded ? 'DejaVuSans' : 'times';
+    const notesFont = embedded ? 'DejaVuSans' : 'helvetica';
+    doc.setProperties({ title: title || 'Orchestra seating chart' });
+
+    let titleSize = 30;
+    doc.setFont(titleFont, 'bold');
+    while (title && titleSize > 14) {
+      doc.setFontSize(titleSize);
+      if (doc.getTextWidth(title) <= contentWidth) break;
+      titleSize -= 1;
+    }
+    const titleHeight = title ? titleSize + 8 : 0;
+    doc.setFont(notesFont, 'normal');
+    doc.setFontSize(14);
+    const noteLines = chart.notes.trim()
+      ? doc.splitTextToSize(chart.notes, contentWidth) : [];
+    const noteLineHeight = 14 * 1.45;
+    // Keep the chart at least 300pt tall; extra notes flow to
+    // following pages instead of shrinking it further.
+    const maxChartHeight = pageHeight - margin * 2 - titleHeight;
+    let scale = Math.min(contentWidth / vbWidth, maxChartHeight / vbHeight);
+    let chartHeight = vbHeight * scale;
+    const notesRoom = Math.max(0,
+      pageHeight - margin * 2 - titleHeight - chartHeight - (noteLines.length ? 10 : 0));
+    let firstNoteCount = Math.floor(notesRoom / noteLineHeight);
+    if (noteLines.length > firstNoteCount && chartHeight > 300) {
+      chartHeight = Math.max(300, chartHeight
+        - (noteLines.length - firstNoteCount) * noteLineHeight - 10);
+      scale = Math.min(contentWidth / vbWidth, chartHeight / vbHeight);
+      chartHeight = vbHeight * scale;
+      firstNoteCount = Math.floor(Math.max(0,
+        pageHeight - margin * 2 - titleHeight - chartHeight - 10) / noteLineHeight);
+    }
+    firstNoteCount = Math.min(noteLines.length, Math.max(0, firstNoteCount));
+    const chartWidth = vbWidth * scale;
+    const chartLeft = (pageWidth - chartWidth) / 2;
+    const chartTop = margin + titleHeight;
+
+    if (title) {
+      doc.setFont(titleFont, 'bold');
+      doc.setFontSize(titleSize);
+      doc.text(pdfBidiFix(title), pageWidth / 2, margin + titleSize,
+        { align: 'center', isInputVisual: true, isOutputVisual: true });
+    }
+    const clone = pdfChartSvgClone(embedded);
+    clone.setAttribute('width', String(chartWidth));
+    clone.setAttribute('height', String(chartHeight));
+    clone.style.position = 'absolute';
+    clone.style.left = '-10000px';
+    clone.style.top = '0';
+    document.body.append(clone);
+    // svg2pdf.js calls doc.text without bidi options; jsPDF's
+    // defaults would re-transform the visual-order label text.
+    const originalText = doc.text.bind(doc);
+    doc.text = (text, x, y, options) => originalText(text, x, y,
+      { ...options, isInputVisual: true, isOutputVisual: true });
+    try {
+      await doc.svg(clone, {
+        x: chartLeft, y: chartTop, width: chartWidth, height: chartHeight
+      });
+    } finally {
+      doc.text = originalText;
+      clone.remove();
+    }
+    doc.setFont(notesFont, 'normal');
+    doc.setFontSize(14);
+    const drawNotes = (lines, startY) => {
+      lines.forEach((line, index) => {
+        if (!line) return;
+        // jsPDF emits RTL text in visual order; anchor such
+        // lines at the right margin so they read correctly.
+        const rtl = /^[\s\d.,:;!?()\[\]{}'"\u201c\u201d\u2018\u2019-]*[\u0590-\u08ff]/.test(line);
+        if (rtl) {
+          doc.text(pdfBidiFix(line), pageWidth - margin,
+            startY + index * noteLineHeight,
+            { align: 'right', isInputVisual: true, isOutputVisual: true });
+        } else {
+          doc.text(pdfBidiFix(line), margin, startY + index * noteLineHeight,
+            { isInputVisual: true, isOutputVisual: true });
+        }
+      });
+    };
+    drawNotes(noteLines.slice(0, firstNoteCount),
+      chartTop + chartHeight + 24);
+    const perPage = Math.floor((pageHeight - margin * 2) / noteLineHeight);
+    for (let i = firstNoteCount; i < noteLines.length; i += perPage) {
+      doc.addPage([pageWidth, pageHeight], 'landscape');
+      doc.setFont(notesFont, 'normal');
+      doc.setFontSize(14);
+      drawNotes(noteLines.slice(i, i + perPage), margin + 14);
+    }
+    return doc.output('blob');
+  }
+  async function downloadPdf() {
+    if (mode === 'labels') {
+      showToast('Finish or cancel label editing before downloading a PDF.');
+      return;
+    }
+    const chart = activeChart();
+    try {
+      // Render the print view (hidden chairs omitted by the
+      // clone, print viewBox) for the duration of the build.
+      printMode = true;
+      renderChart(chart);
+      const pdf = await buildChartPdf(chart);
+      download(`${slugify(chart.title)}.pdf`, pdf, 'application/pdf');
+      showToast('PDF downloaded.');
+    } catch (error) {
+      console.warn('PDF download failed:', error);
+      showToast('Could not create the PDF in this browser. Print… still works.');
+    } finally {
+      printMode = false;
+      renderChart(activeChart());
+    }
+  }
+  elements.downloadPdfButton.addEventListener('click', downloadPdf);
 
   function exportDialogText() {
     const quoted = (label) => `“${label}”`;
@@ -2569,6 +3078,7 @@
         source = JSON.parse(savedCharts.get(chart.id));
       }
     }
+    resetCopyButtons(elements.snapshotDialog);
     elements.snapshotNote.textContent = '';
     elements.snapshotInput.value = '';
     openDialog(elements.snapshotDialog);
@@ -2582,9 +3092,9 @@
       elements.snapshotNote.textContent = 'Could not create a snapshot link in this browser.';
     }
   }
-  elements.shareSnapshotButton.addEventListener('click', openSnapshotDialog);
+  elements.saveLinkButton.addEventListener('click', openSnapshotDialog);
   wireDialogClose(elements.snapshotDialog, elements.snapshotCloseButton);
-  elements.snapshotCopy.addEventListener('click', () => copyLink(elements.snapshotInput, 'Link copied.'));
+  elements.snapshotCopy.addEventListener('click', () => copyLink(elements.snapshotInput, elements.snapshotCopy));
 
   // Collaboration: nothing is created on the server until Generate.
   // An already-shared chart shows its link and Stop sharing instead.
@@ -2596,6 +3106,7 @@
     elements.collabStopButton.hidden = !activeCollabEntry();
   }
   function openCollabDialog() {
+    resetCopyButtons(elements.collabDialog);
     elements.collabGenerate.disabled = false;
     elements.collabNote.textContent = '';
     const existing = activeCollabEntry();
@@ -2636,7 +3147,7 @@
     }
   });
   wireDialogClose(elements.collabDialog, elements.collabCloseButton);
-  elements.collabCopy.addEventListener('click', () => copyLink(elements.collabInput, 'Link copied.'));
+  elements.collabCopy.addEventListener('click', () => copyLink(elements.collabInput, elements.collabCopy));
 
   // Startup link resolution (and every store request) gets a
   // deadline, so a hung connection falls through to the existing
@@ -2660,27 +3171,6 @@
   }
 
   async function importChartFromShareLink() {
-    const shortMatch = window.location.hash.match(/^#s=([A-Za-z0-9]{10})\.([A-Za-z0-9_-]{22})$/);
-    if (shortMatch) {
-      try {
-        const response = await fetchWithTimeout(`/.netlify/functions/seating-share?id=${shortMatch[1]}`, { cache: 'no-store' });
-        if (!response.ok) { const e = new Error('share'); e.status = response.status; throw e; }
-        const payload = await response.json();
-        const secret = base64UrlToBytes(shortMatch[2]);
-        const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['decrypt']);
-        const plain = await decryptPayload(key, payload);
-        const sharedChart = chartFromShareText(new TextDecoder().decode(plain));
-        if (!sharedChart) throw new Error('Share link did not contain a chart.');
-        const imported = await addImportedBgrecoChart(sharedChart);
-        if (imported) window.history.replaceState(null, '', pageUrl());
-      } catch (error) {
-        console.error(error);
-        showToast(error.status === 429
-          ? 'Too many requests right now. Wait a bit and try again.'
-          : 'That share link could not be read.');
-      }
-      return;
-    }
     const match = window.location.hash.match(/^#chart=([A-Za-z0-9_-]+)$/);
     if (!match) return;
     try {
@@ -2983,10 +3473,10 @@
     const parsed = JSON.parse(text);
     if (!parsed || !Array.isArray(parsed.charts) || !parsed.charts.length) return false;
     const charts = parsed.charts.map((chart) => normalizeChart(chart))
-      .filter((chart) => chart && !isSampleChart(chart));
+      .filter(Boolean);
     if (!charts.length) return false;
-    // One guest chart: keep the active one if an older session
-    // somehow stored several.
+    // One guest chart: keep the active one if the stored
+    // session somehow holds several.
     const chart = charts.find((item) => item.id === parsed.activeChartId) || charts[0];
     state = { activeChartId: chart.id, charts: [chart] };
     savedCharts = new Map(Object.entries(parsed.saved || {})
@@ -3036,13 +3526,17 @@
         id: chart.id,
         data: Core.chartToBgrecoData(source),
         collab: entry.collab || null,
-        collabUpdatedAt: entry.collabUpdatedAt || null
+        collabUpdatedAt: entry.collabUpdatedAt || null,
+        modifiedAt: entry.modifiedAt || null
       });
     }
     const activeChartId = charts.some((chart) => chart.id === state.activeChartId)
       ? state.activeChartId
       : (charts[0] && charts[0].id) || null;
-    return { name: library.name, activeChartId, charts };
+    return {
+      name: library.name, activeChartId, charts,
+      modifiedAt: library.modifiedAt || library.baseUpdatedAt || null
+    };
   }
 
   // The device cache holds every chart as it stands, unsaved
@@ -3053,6 +3547,7 @@
   function libraryCachePayload() {
     return {
       name: library.name,
+      modifiedAt: library.modifiedAt || null,
       activeChartId: state.charts.some(
         (chart) => chart.id === library.sharedActiveChartId)
         ? library.sharedActiveChartId : state.activeChartId,
@@ -3062,7 +3557,8 @@
           id: chart.id,
           data: Core.chartToBgrecoData(chart),
           collab: entry.collab || null,
-          collabUpdatedAt: entry.collabUpdatedAt || null
+          collabUpdatedAt: entry.collabUpdatedAt || null,
+          modifiedAt: entry.modifiedAt || null
         };
       })
     };
@@ -3076,9 +3572,11 @@
       code: library.code,
       keep: library.keep,
       baseUpdatedAt: library.baseUpdatedAt,
+      modifiedAt: library.modifiedAt || null,
       payload: libraryCachePayload(),
       saved: Object.fromEntries(savedCharts),
       dead: Boolean(library.dead),
+      deadReason: library.deadReason || null,
       // History rides in the record so it syncs atomically
       // with the contents it describes, and survives reload
       // with the rest of the device cache. It is device-only:
@@ -3093,12 +3591,12 @@
   // there. cacheBase is each record as this tab last read or
   // wrote it; writing three-way merges ours / stored / base per
   // library, and per chart inside a library both tabs changed.
-  // Codes this tab deleted or reset away are tombstoned so a
+  // Codes this tab deleted are tombstoned so a
   // late async write cannot resurrect them.
   let cacheBase = new Map();
   const cacheTombstones = new Set();
   // Deletions another tab must be able to tell apart from
-  // unremembering: code -> { keep, replacedBy }. Remembered
+  // unremembering: code -> { keep }. Remembered
   // deletions ride in the local cache file (storage event);
   // session-only deletions go over the broadcast channel,
   // which persists nothing. The channel also carries
@@ -3116,19 +3614,22 @@
     try { return new BroadcastChannel('orchestra-seating-chart:tab-sync'); }
     catch { return null; }
   })();
-  function noteCacheDeletion(code, keep, replacedBy = null) {
+  function noteCacheDeletion(code, keep, reason = 'deleted') {
     cacheTombstones.add(code);
-    cacheDeleted.set(code, { keep: Boolean(keep), replacedBy });
+    cacheDeleted.set(code, {
+      keep: Boolean(keep), reason: normalizeDeadReason(reason)
+    });
   }
   const recordJson = (record) => (record ? JSON.stringify(record) : null);
+  // 64-bit FNV-1a hash of shared-state text.
   function syncHash(text) {
-    let hash = 0x811c9dc5;
+    let hash = 0xcbf29ce484222325n;
     const value = text || '';
     for (let i = 0; i < value.length; i += 1) {
-      hash ^= value.charCodeAt(i);
-      hash = Math.imul(hash, 0x01000193);
+      hash ^= BigInt(value.charCodeAt(i));
+      hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
     }
-    return (hash >>> 0).toString(16);
+    return hash.toString(16).padStart(16, '0');
   }
   // Canonical content hash of a library record: tabs hold the
   // same state in slightly different record text (chart data
@@ -3184,7 +3685,7 @@
           if (entry && parseLibraryCode(entry.code)) {
             deleted.set(entry.code, {
               keep: which === 'local',
-              replacedBy: parseLibraryCode(entry.replacedBy) || null
+              reason: normalizeDeadReason(entry.reason)
             });
           }
         }
@@ -3270,14 +3771,19 @@
           : [ours.baseUpdatedAt, stored.baseUpdatedAt]
             .filter(Boolean).sort()[0] || null;
       })(),
+      modifiedAt: latestTimestamp(ours.modifiedAt, stored.modifiedAt,
+        ours.payload.modifiedAt, stored.payload.modifiedAt),
       payload: {
         name: scalar((r) => r.payload.name),
+        modifiedAt: latestTimestamp(ours.payload.modifiedAt,
+          stored.payload.modifiedAt, ours.modifiedAt, stored.modifiedAt),
         activeChartId: charts.some((c) => c.id === activeChartId)
           ? activeChartId : (charts[0] && charts[0].id) || null,
         charts
       },
       saved,
       dead: Boolean(ours.dead || stored.dead),
+      deadReason: ours.deadReason || stored.deadReason || null,
       history: mergeHistoryStacks(
         base && base.history, ours.history, stored.history)
     };
@@ -3339,10 +3845,24 @@
     for (const [code, entry] of stored.deleted) {
       if (!cacheDeleted.has(code)) cacheDeleted.set(code, entry);
     }
+    // A live remembered record supersedes its old deletion
+    // tombstone (the library was removed or deleted, then
+    // reopened from its link). Without this, the cache file
+    // would carry both and another tab would delete the
+    // reopened library again. A preserved dirty copy is
+    // session-only, so its tombstone stays beside it.
+    for (const record of merged.values()) {
+      if (record.keep && !record.dead) {
+        cacheDeleted.delete(record.code);
+        cacheTombstones.delete(record.code);
+      }
+    }
     const deletedFor = (keep) => [...cacheDeleted]
       .filter(([, entry]) => entry.keep === keep)
       .slice(-50)
-      .map(([code, entry]) => ({ code, replacedBy: entry.replacedBy }));
+      .map(([code, entry]) => ({
+        code, reason: normalizeDeadReason(entry.reason)
+      }));
     // The active record's write says which shared state it was
     // based on, stable while the record is unchanged, so the
     // receiving tab can tell a continuation of its own state
@@ -3405,7 +3925,6 @@
             storage.setItem(LIBRARIES_CACHE_KEY, text);
           }
         }
-        storage.removeItem(LIBRARY_CACHE_KEY); // migrated in readLibrariesCache
       } catch (error) {
         console.warn('Could not cache libraries on this device.', error);
       }
@@ -3451,12 +3970,8 @@
       if (entry.keep || broadcastDeleted.has(code)) continue;
       broadcastDeleted.add(code);
       try {
-        // Include the replacement record: the receiving tab
-        // knows the old code, not the new one, and would
-        // otherwise read a reset as a plain deletion.
         tabSyncChannel.postMessage({
-          kind: 'deleted', code, replacedBy: entry.replacedBy,
-          replacement: entry.replacedBy ? merged.get(entry.replacedBy) || null : null
+          kind: 'deleted', code, reason: normalizeDeadReason(entry.reason)
         });
       } catch { /* ignore */ }
     }
@@ -3577,6 +4092,14 @@
       pendingCollabSync = null;
       processCollabSync(pending);
     }
+    if (pendingIdentityAdoption) {
+      pendingIdentityAdoption = false;
+      adoptIdentitySessionFromStorage(undefined, { forceSync: true });
+    }
+    if (pendingRemoteSignOut) {
+      pendingRemoteSignOut = false;
+      adoptRemoteSignOut(undefined, { force: true });
+    }
   }
   function queueTabSync(records, deleted, options) {
     if (!pendingTabSync) {
@@ -3625,13 +4148,22 @@
     if (target) target.focus({ preventScroll: true });
   }
   function refreshManageDialog() {
-    if (!elements.manageLibraryDialog.open || !manageLibraryCode) return;
-    const record = libraries.get(manageLibraryCode);
-    if (!record) { closeDialog(elements.manageLibraryDialog); return; }
-    // While renaming, keep the user's typed text; the
-    // displayed name still tracks the record.
-    showManageName(record.payload.name || 'My charts');
-    elements.libraryLinkInput.value = libraryLink(record.code);
+    if (elements.manageLibraryDialog.open && manageLibraryCode) {
+      const record = libraries.get(manageLibraryCode);
+      if (!record) {
+        closeDialog(elements.manageLibraryDialog);
+        closeDialog(elements.shareLibraryDialog);
+      } else {
+        // While renaming, keep the user's typed text; the
+        // displayed name still tracks the record.
+        showManageName(record.payload.name || 'My charts');
+      }
+    }
+    if (elements.shareLibraryDialog.open && shareLibraryCode) {
+      const record = libraries.get(shareLibraryCode);
+      if (!record) closeDialog(elements.shareLibraryDialog);
+      else fillShareLibraryDialog(record);
+    }
   }
   const recordItems = (record) => new Map(
     ((record && record.payload.charts) || []).map((item) => [item.id, item]));
@@ -3643,15 +4175,28 @@
   }
 
   function processTabSync(incoming, incomingDeleted,
-    { fullLocal = false, onlyKnown = false, syncBases = new Map() } = {}) {
+    { fullLocal = false, onlyKnown = false, syncBases = new Map(),
+      activeCode: incomingActiveCode = null } = {}) {
     if (!storageReady || tabSyncBusy()) {
-      queueTabSync(incoming, incomingDeleted, { fullLocal, onlyKnown, syncBases });
+      queueTabSync(incoming, incomingDeleted,
+        { fullLocal, onlyKnown, syncBases, activeCode: incomingActiveCode });
       return;
     }
     syncActiveRecord();
     const focus = capturePanelFocus();
     const activeCode = appMode === 'library' && library ? library.code : null;
+    // A live remembered record in the same write supersedes
+    // an old deletion tombstone for it (reopened from its
+    // link after removal/deletion).
+    for (const [code, record] of incoming) {
+      if (record.keep && !record.dead) {
+        incomingDeleted.delete(code);
+        cacheDeleted.delete(code);
+        cacheTombstones.delete(code);
+      }
+    }
     let changed = false;
+    const newlyKnown = [];
     let toast = null;
     let toastMetaPending = null;
 
@@ -3665,8 +4210,9 @@
       cacheDeleted.set(code, entry);
       if (recordDirty(ours) && !ours.dead) {
         ours.dead = true;
+        ours.deadReason = normalizeDeadReason(entry.reason);
         ours.keep = false;
-        toast = 'A library was deleted in another tab. Unsaved work here is kept; open a new library to merge it in.';
+        toast = `${deadReasonText(ours.deadReason)} Unsaved work here is kept; open a new library to merge it in.`;
       } else {
         libraries.delete(code);
         cacheBase.delete(code);
@@ -3682,6 +4228,7 @@
       if (code === activeCode || !validRecord(record)) continue;
       if (onlyKnown && !libraries.has(code)) continue;
       const ours = libraries.get(code);
+      if (!ours && record.keep && !record.dead) newlyKnown.push(code);
       if (ours && recordJson(ours) === recordJson(record)) continue;
       // Already processed this exact record: writing our merged
       // copy back must not make the tabs bounce it forever.
@@ -3698,7 +4245,7 @@
       changed = true;
     }
     // A remembered library missing from the local file was
-    // unremembered (or deleted by an older version) elsewhere.
+    // unremembered or deleted elsewhere.
     if (fullLocal) {
       for (const [code, ours] of [...libraries]) {
         if (code === activeCode || !ours.keep || incoming.has(code)
@@ -3721,57 +4268,22 @@
       if (deletion) {
         cacheTombstones.add(activeCode);
         cacheDeleted.set(activeCode, deletion);
-        const replacement = deletion.replacedBy
-          ? incoming.get(deletion.replacedBy) || libraries.get(deletion.replacedBy)
-          : null;
-        if (replacement && validRecord(replacement)) {
-          // Link reset elsewhere: follow to the new code,
-          // preserving this tab's unsaved edits.
-          const dirty = anyDirty();
-          libraries.delete(activeCode);
-          library.code = replacement.code;
-          library.keep = Boolean(replacement.keep);
-          library.baseUpdatedAt = replacement.baseUpdatedAt;
-          library.dead = false;
-          library.changedElsewhere = false;
-          library.otherTabConflict = false;
-          if (dirty) {
-            library.name = replacement.payload.name || library.name;
-            library.entries = new Map((replacement.payload.charts || []).map(
-              (item) => [item.id, {
-                collab: item.collab || null,
-                collabUpdatedAt: item.collabUpdatedAt || null
-              }]));
-          } else {
-            applyLibraryPayload(replacement.payload, {
-              keepActiveId: state.activeChartId,
-              savedBaselines: replacement.saved || null
-            });
-            if (replacement.history !== undefined) {
-              restoreHistory(replacement.history);
-            }
-          }
-          if (browsedLibraryCode === activeCode) browsedLibraryCode = replacement.code;
-          if (manageLibraryCode === activeCode) manageLibraryCode = replacement.code;
-          lastIncomingRecords.delete(activeCode);
-          lastIncomingRecords.set(replacement.code, recordJson(replacement));
-          cacheBase.set(replacement.code, recordJson(replacement));
-          toast = 'This library got a new link in another tab. You are on the new link now.';
-          changed = true;
-        } else if (anyDirty()) {
+        if (anyDirty()) {
           library.dead = true;
+          library.deadReason = normalizeDeadReason(deletion.reason);
           library.keep = false;
           library.changedElsewhere = false;
           library.otherTabConflict = false;
-          toast = 'This library was deleted in another tab. Your unsaved changes are kept here; open a new library to merge them in.';
+          toast = `${deadReasonText(library.deadReason, { active: true })} Your unsaved changes are kept here; open a new library to merge them in.`;
           changed = true;
         } else {
           libraries.delete(activeCode);
           lastIncomingRecords.delete(activeCode);
           if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
           closeDialog(elements.manageLibraryDialog);
+          closeDialog(elements.shareLibraryDialog);
           leaveActiveLibrary();
-          showToast('This library was deleted in another tab.');
+          showToast(deadReasonText(deletion.reason, { active: true }));
           return;
         }
       } else if (!record) {
@@ -3798,6 +4310,38 @@
       }
     }
 
+    // A guest tab joins a remembered library that newly
+    // arrives from another tab — opened from its magic link
+    // there, created there, or adopted by a sign-in there —
+    // merging its guest chart in unsaved, signed in or not:
+    // the library is remembered in this browser, so a fresh
+    // tab would open it, and this tab showing no switcher
+    // would just be stale. Only newly known libraries pull a
+    // guest tab in; a guest tab that already knew its
+    // libraries is a deliberate guest session (a snapshot
+    // copy, say) and stays guest signed out. Session-only
+    // libraries never arrive here as remembered records, so
+    // they stay in their own tab. Signed in is the exception
+    // to already-known: signed in should not mean guest mode
+    // in any tab, so a known library opens even when the
+    // arriving record changed nothing.
+    if (appMode === 'guest' && !guestLibraryOpenInFlight) {
+      const preferred = newlyKnown.includes(incomingActiveCode)
+        ? incomingActiveCode : newlyKnown[0];
+      const record = preferred
+        ? libraries.get(preferred)
+        : identityUser
+          ? [...libraries.values()].find((item) => item.keep && !item.dead)
+          : null;
+      if (record && !record.dead) {
+        guestLibraryOpenInFlight = true;
+        openLibrary(record.code, { keep: true })
+          .catch((error) => console.warn(
+            'Could not open the library from another tab:', error))
+          .finally(() => { guestLibraryOpenInFlight = false; });
+        return;
+      }
+    }
     if (!changed) return;
     tabSyncToastShown = false;
     writeLibraryCache();
@@ -3878,7 +4422,8 @@
         if (record.saved && record.saved[id]) newSaved.set(id, record.saved[id]);
         entries.set(id, {
           collab: item.collab || null,
-          collabUpdatedAt: item.collabUpdatedAt || null
+          collabUpdatedAt: item.collabUpdatedAt || null,
+          modifiedAt: item.modifiedAt || null
         });
         continue;
       }
@@ -3895,8 +4440,8 @@
         }
         if (previousItem && id === state.activeChartId) conflict = true;
         entries.set(id, previousItem
-          ? { collab: null, collabUpdatedAt: null }
-          : library.entries.get(id) || { collab: null, collabUpdatedAt: null });
+          ? { collab: null, collabUpdatedAt: null, modifiedAt: null }
+          : library.entries.get(id) || { collab: null, collabUpdatedAt: null, modifiedAt: null });
         continue;
       }
       if (!item || !current) continue;
@@ -3933,7 +4478,8 @@
         if (savedCharts.has(id)) newSaved.set(id, savedCharts.get(id));
         entries.set(id, {
           collab: item.collab || null,
-          collabUpdatedAt: item.collabUpdatedAt || null
+          collabUpdatedAt: item.collabUpdatedAt || null,
+          modifiedAt: item.modifiedAt || null
         });
         if (id === state.activeChartId) conflict = true;
         else nonActiveConflict = true;
@@ -3953,13 +4499,17 @@
         ? library.entries.get(id)
         : {
           collab: item.collab || null,
-          collabUpdatedAt: item.collabUpdatedAt || null
+          collabUpdatedAt: item.collabUpdatedAt || null,
+          modifiedAt: item.modifiedAt || null
         });
     }
     if (!charts.length) charts.push(createChart('New Band/Orchestra Chart'));
     library.name = record.payload.name || library.name;
     library.keep = Boolean(record.keep);
     library.dead = Boolean(record.dead);
+    library.deadReason = record.deadReason || null;
+    library.modifiedAt = latestTimestamp(library.modifiedAt,
+      record.modifiedAt, record.payload.modifiedAt, record.baseUpdatedAt);
     if (!conflict && !nonActiveConflict) {
       // No chart is in dispute, so the other tab's server base
       // is ours too; a later save must not prompt about a
@@ -4095,24 +4645,36 @@
   }
 
   window.addEventListener('storage', (event) => {
-    // Only the remembered-libraries file syncs this way. The
-    // guest mirror also lives in local storage and must not:
-    // guest tabs are independent sessions.
-    if (event.key !== LIBRARIES_CACHE_KEY
-      || event.storageArea !== window.localStorage) return;
+    if (event.storageArea !== window.localStorage) return;
+    // Sign-in state is browser-wide, like the libraries
+    // cache: signing in or out in one tab mirrors here.
+    if (event.key === IDENTITY_SESSION_KEY) {
+      adoptIdentitySessionFromStorage(event.newValue);
+      return;
+    }
+    if (event.key === IDENTITY_SIGNOUT_KEY) {
+      adoptRemoteSignOut(event.newValue);
+      return;
+    }
+    // The guest mirror also lives in local storage and must
+    // not sync: guest charts are independent sessions.
+    if (event.key !== LIBRARIES_CACHE_KEY) return;
     const records = new Map();
     const deleted = new Map();
     const syncBases = new Map();
+    let incomingActiveCode = null;
     try {
       const file = event.newValue ? JSON.parse(event.newValue) : null;
+      if (file && parseLibraryCode(file.activeCode || '')) {
+        incomingActiveCode = file.activeCode;
+      }
       for (const record of (file && file.libraries) || []) {
         if (validRecord(record) && record.keep) records.set(record.code, record);
       }
       for (const entry of (file && file.deleted) || []) {
         if (entry && parseLibraryCode(entry.code)) {
           deleted.set(entry.code, {
-            keep: true,
-            replacedBy: parseLibraryCode(entry.replacedBy) || null
+            keep: true, reason: normalizeDeadReason(entry.reason)
           });
         }
       }
@@ -4121,7 +4683,9 @@
         syncBases.set(file.sync.code, file.sync.basedOn);
       }
     } catch { return; }
-    processTabSync(records, deleted, { fullLocal: true, syncBases });
+    processTabSync(records, deleted, {
+      fullLocal: true, syncBases, activeCode: incomingActiveCode
+    });
   });
   if (tabSyncChannel) {
     tabSyncChannel.onmessage = (event) => {
@@ -4134,14 +4698,10 @@
               ? [[message.record.code, message.basedOn]] : [])
           });
       } else if (message.kind === 'deleted' && parseLibraryCode(message.code)) {
-        const records = new Map();
-        if (message.replacement && validRecord(message.replacement)) {
-          records.set(message.replacement.code, message.replacement);
-        }
-        processTabSync(records, new Map([[message.code, {
-          keep: false,
-          replacedBy: parseLibraryCode(message.replacedBy) || null
-        }]]), { onlyKnown: true });
+        processTabSync(new Map(), new Map([[message.code, {
+            keep: false, reason: normalizeDeadReason(message.reason)
+          }]]),
+          { onlyKnown: true });
       } else if (message.kind === 'collab') {
         processCollabSync(message);
       }
@@ -4160,7 +4720,8 @@
   // tabs rather than dropping.
   let tabAway = false;
   function catchUpTabSync() {
-    if (!storageReady || appMode === 'guest') return false;
+    if (!storageReady) return false;
+    adoptIdentitySessionFromStorage();
     const before = appMode === 'library' && library
       ? canonicalChart(activeChart()) : null;
     let file = null;
@@ -4177,16 +4738,19 @@
     for (const entry of (file && file.deleted) || []) {
       if (entry && parseLibraryCode(entry.code)) {
         deleted.set(entry.code, {
-          keep: true,
-          replacedBy: parseLibraryCode(entry.replacedBy) || null
-        });
+            keep: true, reason: normalizeDeadReason(entry.reason)
+          });
       }
     }
     if (file && file.sync && parseLibraryCode(file.sync.code)
       && typeof file.sync.basedOn === 'string') {
       syncBases.set(file.sync.code, file.sync.basedOn);
     }
-    processTabSync(records, deleted, { fullLocal: true, syncBases });
+    processTabSync(records, deleted, {
+      fullLocal: true, syncBases,
+      activeCode: file && parseLibraryCode(file.activeCode || '')
+        ? file.activeCode : null
+    });
     processPendingTabSync();
     return before !== null && appMode === 'library'
       && canonicalChart(activeChart()) !== before;
@@ -4217,9 +4781,7 @@
     return record && parseLibraryCode(record.code) && record.payload
       && Array.isArray(record.payload.charts);
   }
-  // Returns { records, activeCode }. Migrates the single-library
-  // cache from before multiple libraries: same code, keep flag,
-  // payload, and baselines become the one known library.
+  // Returns { records, activeCode } from the libraries cache.
   function readLibrariesCache() {
     const records = new Map();
     let activeCode = null;
@@ -4241,23 +4803,6 @@
             if (isSession) sessionActiveCode = file.activeCode;
             else activeCode = file.activeCode;
           }
-          continue;
-        }
-        const old = storage.getItem(LIBRARY_CACHE_KEY);
-        if (old) {
-          const cache = JSON.parse(old);
-          if (cache && parseLibraryCode(cache.code) && cache.payload) {
-            records.set(cache.code, {
-              code: cache.code,
-              keep: Boolean(cache.keep),
-              baseUpdatedAt: cache.baseUpdatedAt,
-              payload: cache.payload,
-              saved: cache.saved || {},
-              dead: false
-            });
-            if (isSession) sessionActiveCode = cache.code;
-            else activeCode = cache.code;
-          }
         }
       } catch { /* try the other storage */ }
     }
@@ -4266,42 +4811,47 @@
     if (!records.has(activeCode)) activeCode = records.keys().next().value || null;
     return { records, activeCode };
   }
-  function clearLibraryCache() {
-    try {
-      for (const storage of [window.sessionStorage, window.localStorage]) {
-        storage.removeItem(LIBRARIES_CACHE_KEY);
-        storage.removeItem(LIBRARY_CACHE_KEY);
-      }
-    } catch { /* ignore */ }
-  }
-
   function applyLibraryPayload(payload, { mergeCharts = [], keepActiveId = null, savedBaselines = null } = {}) {
     const entries = new Map();
     const charts = [];
     for (const item of (payload.charts || []).slice(0, 100)) {
       const chart = chartFromData(item.data, item.id);
-      // A shared sample keeps its entry: dropping it would orphan
-      // the collaboration link with no way to stop sharing.
-      if (!chart || (isSampleChart(chart) && !item.collab)) continue;
+      if (!chart) continue;
       charts.push(chart);
       entries.set(chart.id, {
         collab: item.collab || null,
-        collabUpdatedAt: item.collabUpdatedAt || null
+        collabUpdatedAt: item.collabUpdatedAt || null,
+        modifiedAt: item.modifiedAt || null
       });
     }
-    if (!charts.length) charts.push(createChart('New Band/Orchestra Chart'));
+    // An empty library (auto-created on first sign-in, or its
+    // last saved chart deleted elsewhere) shows a fresh chart
+    // as unsaved work: the library itself stays empty until
+    // that chart is saved.
+    const emptyPayload = !charts.length;
+    if (emptyPayload) charts.push(createChart('New Band/Orchestra Chart'));
     library.entries = entries;
+    library.modifiedAt = latestTimestamp(library.modifiedAt,
+      payload.modifiedAt, library.baseUpdatedAt);
     library.name = String(payload.name || 'My charts').slice(0, 200);
     savedCharts = savedBaselines
       ? new Map(Object.entries(savedBaselines)
         .filter(([id, value]) => typeof value === 'string'
           && charts.some((chart) => chart.id === id)))
-      : savedMap(charts);
+      : emptyPayload ? new Map() : savedMap(charts);
     const mergedIds = [];
     for (const chart of mergeCharts) {
       if (charts.some((item) => item.id === chart.id)) chart.id = makeId('chart');
       charts.push(chart);
+      entries.set(chart.id, {
+        collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
+      });
       mergedIds.push(chart.id);
+    }
+    if (emptyPayload && !mergeCharts.length) {
+      entries.set(charts[0].id, {
+        collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
+      });
     }
     const activeChartId = keepActiveId && charts.some((chart) => chart.id === keepActiveId)
       ? keepActiveId
@@ -4408,10 +4958,12 @@
         item.collab = serverItem.collab || null;
         item.collabUpdatedAt = serverItem.collabUpdatedAt || null;
       }
+      item.modifiedAt = latestTimestamp(item.modifiedAt, serverItem.modifiedAt);
       if (entries) {
         const entry = entries.get(item.id) || {};
         entry.collab = item.collab;
         entry.collabUpdatedAt = item.collabUpdatedAt;
+        entry.modifiedAt = item.modifiedAt;
         entries.set(item.id, entry);
       }
     }
@@ -4420,7 +4972,7 @@
   // PUT the library (saved baselines, plus the open chart when
   // includeActive). Warns before replacing a newer server version.
   // Returns false when the user declines or the link is dead.
-  async function putLibrary({ includeActive = false, excludeChartId = null, code = null, force = false } = {}) {
+  async function putLibrary({ includeActive = false, excludeChartId = null, code = null, force = false, quiet = false, noConflictPrompt = false } = {}) {
     const targetLibrary = code ? null : library;
     const targetCode = code || library.code;
     const payloadObject = libraryPayloadObject({ includeActive, excludeChartId });
@@ -4430,7 +4982,7 @@
         targetLibrary.changedElsewhere = false;
         if (library === targetLibrary) render();
         writeLibraryCache();
-        showToast('This library link no longer works — the library may have been deleted.');
+        if (!quiet) showToast('This library link no longer works — the library may have been deleted.');
       }
     };
     const put = async (forcePut) => {
@@ -4458,7 +5010,7 @@
         markDead();
         return false;
       }
-      if (error.status !== 409 || force) throw error;
+      if (error.status !== 409 || force || noConflictPrompt) throw error;
       if (includeActive) {
         const choice = await confirmAction(
           'There’s a newer online version of your library. ' +
@@ -4538,6 +5090,7 @@
         }
         return true;
       }
+      latest.payload.modifiedAt = nowIso();
       const { id, payload } = await encryptLibraryPayload(target.code, latest.payload);
       try {
         await storeRequest('library', id, 'PUT', {
@@ -4549,6 +5102,8 @@
         throw error;
       }
       if (!stale) target.baseUpdatedAt = payload.updatedAt;
+      target.modifiedAt = latest.payload.modifiedAt;
+      if (activeTarget) library.modifiedAt = latest.payload.modifiedAt;
       if (activeTarget) {
         library.offline = false;
         if (stale) {
@@ -4587,7 +5142,7 @@
   // the collaboration prompt is then declined, the library save
   // stands and the chart stays marked unsaved here, because it
   // still differs from what the collaboration link shows.
-  async function saveLibraryChart({ force = false } = {}) {
+  async function saveLibraryChart({ force = false, quiet = false, noConflictPrompt = false } = {}) {
     const chart = activeChart();
     const targetLibrary = library;
     const entry = library.entries.get(chart.id);
@@ -4595,7 +5150,7 @@
     if (ownFlight) saveInFlight = true;
     let librarySaved = false;
     try {
-      const saved = await putLibrary({ includeActive: true, force });
+      const saved = await putLibrary({ includeActive: true, force, quiet, noConflictPrompt });
       if (!saved) return false;
       librarySaved = true;
       if (entry && entry.collab) {
@@ -4616,14 +5171,14 @@
             item.collabUpdatedAt = null;
             return true;
           }).catch(() => {});
-          showToast('Changes saved to your library. Its collaboration link no longer works — sharing may have been stopped.');
+          if (!quiet) showToast('Changes saved to your library. Its collaboration link no longer works — sharing may have been stopped.');
           savedCharts.set(chart.id, JSON.stringify(chart));
           writeLibraryCache();
           render();
           return true;
         }
         if (!updatedAt) {
-          showToast('Saved to your library. The collaboration link still shows the newer version saved through it.');
+          if (!quiet) showToast('Saved to your library. The collaboration link still shows the newer version saved through it.');
           writeLibraryCache();
           render();
           return false;
@@ -4649,11 +5204,12 @@
       updateSaveUi();
       render();
       library.otherTabConflict = false;
-      showToast('Changes saved to your library.');
+      if (!quiet) showToast('Changes saved to your library.');
       return true;
     } catch (error) {
       console.warn('Library save failed:', error);
-      showToast(error.unavailable
+      lastSaveError = error;
+      if (!quiet) showToast(error.unavailable
         ? 'Library links need the hosted web version.'
         : serverErrorMessage(error, librarySaved
           ? 'Saved to your library, but the collaboration link could not be updated. Your changes are still here.'
@@ -4700,7 +5256,7 @@
   // Make a known library record the active one. The outgoing
   // library is folded into its record first, unsaved edits and
   // baselines included; nothing prompts, nothing is lost.
-  function activateRecord(record, chartId = null) {
+  function activateRecord(record, chartId = null, { refreshShared = true } = {}) {
     if (saveInFlight) {
       showToast('Wait for the save to finish, then switch libraries.');
       return false;
@@ -4716,8 +5272,11 @@
       name: record.payload.name || 'My charts',
       keep: Boolean(record.keep),
       baseUpdatedAt: record.baseUpdatedAt,
+      modifiedAt: latestTimestamp(record.modifiedAt,
+        record.payload.modifiedAt, record.baseUpdatedAt),
       entries: new Map(),
       dead: Boolean(record.dead),
+      deadReason: record.deadReason || null,
       offline: false,
       changedElsewhere: false
     };
@@ -4733,7 +5292,7 @@
     lastIncomingRecords.set(record.code, recordJson(libraries.get(record.code)));
     render();
     const entry = library.entries.get(state.activeChartId);
-    if (entry && entry.collab && !library.dead) {
+    if (refreshShared && entry && entry.collab && !library.dead) {
       refreshSharedChart(state.activeChartId).catch(() => {});
     }
     return true;
@@ -4746,7 +5305,10 @@
       if (chartId) selectChart(chartId);
       return;
     }
-    if (activateRecord(record, chartId)) refreshCachedLibrary().catch(() => {});
+    if (activateRecord(record, chartId)) {
+      refreshCachedLibrary().catch(() => {});
+      adoptKnownLibrary(code);
+    }
   }
   // After the active library is deleted: fall back
   // to another known library, or a fresh guest session.
@@ -4809,7 +5371,9 @@
     clearCollabSession();
     library = {
       code, name: payload.name || 'My charts', keep: Boolean(keep),
-      baseUpdatedAt: updatedAt, entries: new Map(), dead: false, offline: false
+      baseUpdatedAt: updatedAt,
+      modifiedAt: latestTimestamp(payload.modifiedAt, updatedAt),
+      entries: new Map(), dead: false, deadReason: null, offline: false
     };
     let mergedIds = [];
     if (cached) {
@@ -4849,7 +5413,7 @@
   // Creating from a guest session (or a dead library) carries
   // the current charts in; creating another from a healthy
   // library starts fresh and leaves that library untouched.
-  async function createLibrary(name) {
+  async function createLibrary(name, { emptyUntilSave = false } = {}) {
     syncActiveRecord();
     const code = randomCode();
     const carry = appMode === 'guest' || (library && library.dead);
@@ -4862,14 +5426,20 @@
     appMode = 'library';
     library = {
       code, name: name || 'My charts', keep: true,
-      baseUpdatedAt: null, entries: new Map(), dead: false, offline: false
+      baseUpdatedAt: null, modifiedAt: nowIso(),
+      entries: new Map(), dead: false, deadReason: null, offline: false
     };
-    savedCharts = savedMap(charts);
+    savedCharts = emptyUntilSave ? new Map() : savedMap(charts);
+    for (const chart of charts) {
+      library.entries.set(chart.id, {
+        collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
+      });
+    }
     state = { activeChartId: charts[0].id, charts };
     if (carry && previous.state) state.activeChartId = previous.state.activeChartId;
     if (!carry) clearHistory(); // carried charts keep their history
     try {
-      await putLibrary({ includeActive: true, force: true });
+      await putLibrary({ includeActive: !emptyUntilSave, force: true });
     } catch (error) {
       appMode = previous.appMode;
       library = previous.library;
@@ -5107,6 +5677,9 @@
     state.charts = state.charts.map((item) => item.id === chartId ? updated : item);
     savedCharts.set(chartId, JSON.stringify(updated));
     entry.collabUpdatedAt = payload.updatedAt;
+    entry.modifiedAt = payload.updatedAt;
+    targetLibrary.modifiedAt = latestTimestamp(
+      targetLibrary.modifiedAt, payload.updatedAt);
     writeLibraryCache();
     render();
     showToast('Updated from collaboration link.');
@@ -5260,7 +5833,9 @@
     }
     copyWindow.opener = null;
     try {
-      copyWindow.location = `${pageUrl()}#chart=${await encodeShareChart(activeChart())}`;
+      const copy = clone(activeChart());
+      copy.title = `${copy.title || 'Untitled chart'} copy`;
+      copyWindow.location = `${pageUrl()}#chart=${await encodeShareChart(copy)}`;
     } catch (error) {
       console.warn('Make-copy snapshot failed:', error);
       copyWindow.close();
@@ -5268,21 +5843,556 @@
     }
   });
 
+  // ---- Google sign-in remembers library links ----
+  // Netlify Identity provides the Google sign-in; the account
+  // function stores this user's library codes (server-trusted
+  // remembering) so signing in on another device finds them.
+  // The magic link keeps working signed out, and signing out
+  // forgets the libraries in this browser without revoking
+  // anything. Identity/Google configuration itself is dashboard
+  // work: enable Identity, add Google as an external provider,
+  // and register branded Google OAuth credentials so the
+  // consent screen shows this site's name.
+  function setIdentityCookies() {
+    if (!identitySession) return;
+    const secure = window.location.protocol === 'https:' ? '; secure' : '';
+    document.cookie = `nf_jwt=${encodeURIComponent(identitySession.accessToken)}; path=/; samesite=lax${secure}`;
+    if (identitySession.refreshToken) {
+      document.cookie = `nf_refresh=${encodeURIComponent(identitySession.refreshToken)}; path=/; samesite=lax${secure}`;
+    }
+  }
+  function saveIdentitySession() {
+    try {
+      if (identitySession && identityUser) {
+        window.localStorage.setItem(IDENTITY_SESSION_KEY, JSON.stringify({
+          ...identitySession, user: identityUser
+        }));
+      } else {
+        window.localStorage.removeItem(IDENTITY_SESSION_KEY);
+      }
+    } catch { /* session just will not persist */ }
+    if (identitySession) setIdentityCookies();
+  }
+  function clearIdentitySession() {
+    identityUser = null;
+    identitySession = null;
+    accountCodes = new Set();
+    accountLibraries = [];
+    try { window.localStorage.removeItem(IDENTITY_SESSION_KEY); } catch { /* ignore */ }
+    const secure = window.location.protocol === 'https:' ? '; secure' : '';
+    document.cookie = `nf_jwt=; path=/; samesite=lax${secure}; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+    document.cookie = `nf_refresh=; path=/; samesite=lax${secure}; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  }
+  function parseIdentitySessionValue(text) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.accessToken && parsed.user && parsed.user.id) {
+        return {
+          session: {
+            accessToken: parsed.accessToken,
+            refreshToken: parsed.refreshToken || null,
+            expiresAt: parsed.expiresAt || null
+          },
+          user: {
+            id: String(parsed.user.id),
+            email: parsed.user.email || null
+          }
+        };
+      }
+    } catch { /* no stored session */ }
+    return null;
+  }
+  // Mirror another tab's sign-in, sign-out, or token refresh.
+  // The session lives in local storage, so every tab of this
+  // browser shares one sign-in state; without this, a tab
+  // opened before sign-in stayed signed out (and one opened
+  // before sign-out kept showing Sign out) indefinitely.
+  function adoptIdentitySessionFromStorage(text, { forceSync = false } = {}) {
+    if (!storageReady) return;
+    if (text === undefined) {
+      try {
+        const marker =
+          window.localStorage.getItem(IDENTITY_SIGNOUT_KEY);
+        if (marker && marker !== identitySignOutMarker) {
+          adoptRemoteSignOut(marker);
+          return;
+        }
+      } catch { /* storage unavailable */ }
+    }
+    if (text === undefined) {
+      try { text = window.localStorage.getItem(IDENTITY_SESSION_KEY); }
+      catch { return; }
+    }
+    const parsed = parseIdentitySessionValue(text);
+    if (!parsed) {
+      if (identityUser || identitySession) {
+        // Signed out (or the session was cleared) elsewhere.
+        // Library forgetting, when it is part of sign-out,
+        // arrives through the libraries cache tombstones, so
+        // unsaved work here is preserved exactly as a library
+        // deletion in another tab preserves it.
+        clearIdentitySession();
+        render();
+      }
+      return;
+    }
+    if (identityUser && identityUser.id === parsed.user.id
+      && !forceSync) {
+      // Same user: a token refresh in another tab. Adopt the
+      // fresh tokens silently so this tab never presents the
+      // rotated-out refresh token.
+      identitySession = parsed.session;
+      identityUser = parsed.user;
+      setIdentityCookies();
+      render();
+      return;
+    }
+    if (tabSyncBusy()) {
+      pendingIdentityAdoption = true;
+      identitySession = parsed.session;
+      identityUser = parsed.user;
+      setIdentityCookies();
+      render();
+      return;
+    }
+    identitySession = parsed.session;
+    identityUser = parsed.user;
+    accountCodes = new Set();
+    accountLibraries = [];
+    setIdentityCookies();
+    render();
+    // The tab that signed in owns auto-creating "My Library"
+    // for an empty account; adopting tabs just open what the
+    // account remembers (or what arrives in the cache).
+    syncAccountLibraries({
+      openFirst: appMode === 'guest',
+      allowAutoCreate: false
+    }).catch((error) =>
+      console.warn('Could not adopt sign-in from another tab:', error));
+  }
+  // Sign-out (or account deletion) in another tab forgets
+  // this browser's libraries here too, unsaved library work
+  // included: the tab that signed out already listed every
+  // unsaved chart in its gate and the user chose to save or
+  // sign out anyway, so keeping a dead copy here would undo
+  // that choice. A guest chart and a collaboration chart
+  // are not libraries and stay as they are. Session expiry
+  // writes no marker and preserves libraries signed out.
+  function adoptRemoteSignOut(marker, { force = false } = {}) {
+    if (!storageReady) return;
+    if (marker === undefined) {
+      try { marker = window.localStorage.getItem(IDENTITY_SIGNOUT_KEY); }
+      catch { return; }
+    }
+    if (!marker || (marker === identitySignOutMarker && !force)) return;
+    identitySignOutMarker = marker;
+    if (tabSyncBusy()) {
+      pendingRemoteSignOut = true;
+      clearIdentitySession();
+      render();
+      return;
+    }
+    if (appMode === 'library') {
+      forgetBrowserLibraries(
+        'Signed out in another tab. Libraries are forgotten in this browser.',
+        { remote: true });
+    } else {
+      clearIdentitySession();
+      // Forget the known libraries without disturbing a
+      // guest or collaboration chart on screen.
+      syncActiveRecord();
+      for (const record of [...libraries.values()]) {
+        noteCacheDeletion(record.code, record.keep, 'signed-out');
+      }
+      libraries = new Map();
+      cacheBase = new Map();
+      writeLibraryCache();
+      render();
+      showToast('Signed out in another tab.');
+    }
+  }
+  function loadIdentitySession() {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(IDENTITY_SESSION_KEY));
+      if (parsed && parsed.accessToken && parsed.user && parsed.user.id) {
+        identitySession = {
+          accessToken: parsed.accessToken,
+          refreshToken: parsed.refreshToken || null,
+          expiresAt: parsed.expiresAt || null
+        };
+        identityUser = { id: String(parsed.user.id), email: parsed.user.email || null };
+        return true;
+      }
+    } catch { /* no stored session */ }
+    const match = document.cookie.match(/(?:^|; )nf_jwt=([^;]*)/);
+    if (match) {
+      try {
+        identitySession = {
+          accessToken: decodeURIComponent(match[1]),
+          refreshToken: null, expiresAt: null
+        };
+        return true;
+      } catch { /* unreadable cookie */ }
+    }
+    return false;
+  }
+  async function identityRequest(path, options = {}) {
+    if (!hostedStoreAvailable()) {
+      const error = new Error('Google sign-in needs the hosted web version.');
+      error.unavailable = true;
+      throw error;
+    }
+    const response = await fetchWithTimeout(`${IDENTITY_ENDPOINT}${path}`, {
+      cache: 'no-store', ...options
+    });
+    let data = null;
+    try { data = await response.json(); } catch { /* non-JSON error page */ }
+    if (!response.ok) {
+      const error = new Error(`Identity server returned ${response.status}`);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    return data;
+  }
+  async function fetchIdentityUser() {
+    const user = await identityRequest('/user', {
+      headers: { authorization: `Bearer ${identitySession.accessToken}` }
+    });
+    identityUser = { id: String(user.id), email: user.email || null };
+    saveIdentitySession();
+    return identityUser;
+  }
+  async function refreshIdentitySession() {
+    if (!identitySession || !identitySession.refreshToken) return false;
+    try {
+      const data = await identityRequest('/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(identitySession.refreshToken)}`
+      });
+      identitySession = {
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || identitySession.refreshToken,
+        expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000
+      };
+      saveIdentitySession();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async function ensureIdentitySession() {
+    if (!identitySession) return false;
+    if (identitySession.expiresAt
+      && identitySession.expiresAt < Date.now() + 60_000) {
+      if (!await refreshIdentitySession()) return false;
+    }
+    return true;
+  }
+  async function accountRequest(method, body) {
+    if (!await ensureIdentitySession()) {
+      const error = new Error('Sign in required.');
+      error.status = 401;
+      throw error;
+    }
+    const response = await fetchWithTimeout(ACCOUNT_ENDPOINT, {
+      method,
+      cache: 'no-store',
+      headers: {
+        authorization: `Bearer ${identitySession.accessToken}`,
+        ...(body ? { 'content-type': 'application/json' } : {})
+      },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    let data = null;
+    try { data = await response.json(); } catch { /* non-JSON error page */ }
+    if (!response.ok) {
+      const error = new Error(response.status === 429
+        ? 'Too many requests right now. Wait a bit and try again.'
+        : `Account server returned ${response.status}`);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+    if (data && data.user) {
+      identityUser = { id: String(data.user.id), email: data.user.email || null };
+      saveIdentitySession();
+    }
+    if (data && Array.isArray(data.libraries)) {
+      accountLibraries = data.libraries;
+      accountCodes = new Set(data.libraries.map((entry) => entry.code));
+    }
+    return data;
+  }
+  // Merge the account's remembered libraries into this browser
+  // and this browser's libraries into the account. Dead links
+  // are pruned from the account instead of resurrecting.
+  async function syncAccountLibraries(options = {}) {
+    if (!identitySession) return null;
+    // A removal in progress must finish first, or this sync
+    // could adopt the library back into the account.
+    if (accountRemovalInFlight) await accountRemovalInFlight.catch(() => {});
+    if (!identitySession) return null;
+    if (accountSyncInFlight) return accountSyncInFlight;
+    // Serialize across tabs too: three tabs restoring one
+    // sign-in must not each auto-create a "My Library" for
+    // an empty account, or race adoption posts. A tab that
+    // waits re-reads the account after the first finishes
+    // and simply opens what is remembered by then.
+    const run = () => runAccountSync(options);
+    accountSyncInFlight = navigator.locks && navigator.locks.request
+      ? navigator.locks.request(
+        'orchestra-seating-chart:account-sync', run)
+      : run();
+    try {
+      return await accountSyncInFlight;
+    } finally {
+      accountSyncInFlight = null;
+    }
+  }
+  async function runAccountSync({ openFirst = false, allowAutoCreate = true } = {}) {
+    const data = await accountRequest('GET');
+    const remembered = (data && data.libraries) || [];
+    const deadCodes = [];
+    let firstCode = null;
+    for (const entry of remembered) {
+      if (!parseLibraryCode(entry.code)) continue;
+      if (!firstCode) firstCode = entry.code;
+      if (libraries.has(entry.code)) continue;
+      try {
+        const { payload, updatedAt } = await fetchLibrary(entry.code);
+        const saved = {};
+        for (const item of payload.charts || []) {
+          const chart = chartFromData(item.data, item.id);
+          if (chart) saved[item.id] = JSON.stringify(chart);
+        }
+        cacheTombstones.delete(entry.code);
+        libraries.set(entry.code, {
+          code: entry.code, keep: true, baseUpdatedAt: updatedAt,
+          payload, saved, dead: false, history: {}
+        });
+      } catch (error) {
+        if (error.status === 404 || error.status === 410) deadCodes.push(entry.code);
+        else console.warn('Could not open a remembered library:', error);
+      }
+    }
+    if (deadCodes.length) {
+      await accountRequest('DELETE', { codes: deadCodes }).catch(() => {});
+      if (firstCode && deadCodes.includes(firstCode)) {
+        firstCode = remembered.map((entry) => entry.code)
+          .find((code) => libraries.has(code)) || null;
+      }
+    }
+    // Signing in adopts every library this browser knows.
+    // Clear the exclusion list older builds could leave.
+    try {
+      window.localStorage.removeItem(
+        'orchestra-seating-chart:account-excluded');
+    } catch { /* nothing to clear */ }
+    syncActiveRecord();
+    // Adoption ends any session-only state: a library the
+    // account remembers is remembered in this browser too.
+    for (const record of libraries.values()) {
+      if (!record.dead) record.keep = true;
+    }
+    if (library && !library.dead) library.keep = true;
+    const local = [...libraries.values()]
+      .filter((record) => !record.dead)
+      .map((record) => ({
+        code: record.code,
+        name: record.payload.name || 'My charts'
+      }));
+    if (local.length) await accountRequest('POST', { libraries: local });
+    writeLibraryCache();
+    // Signed in should not mean guest mode: an account that
+    // remembers nothing, with nothing local to upload, gets
+    // a fresh "My Library" that stays empty on the server
+    // until its first chart is saved. The chart on screen
+    // carries in as unsaved work.
+    const rememberedLive = remembered.some((entry) =>
+      parseLibraryCode(entry.code) && !deadCodes.includes(entry.code));
+    let autoCreated = false;
+    if (allowAutoCreate && appMode === 'guest'
+      && !rememberedLive && !local.length) {
+      try {
+        const code = await createLibrary('My Library', { emptyUntilSave: true });
+        autoCreated = true;
+        try {
+          await rememberLibraryWithAccount(code, 'My Library');
+        } catch (error) {
+          console.warn('Could not remember the new library with Google:', error);
+          showToast('Created “My Library,” but Google could not remember its link. Save the link from Share… in the library switcher.');
+          return { data, autoCreated };
+        }
+        showToast('Created “My Library.” It stays empty until you save a chart.');
+        return { data, autoCreated };
+      } catch (error) {
+        console.warn('Could not auto-create a library:', error);
+        showToast('Signed in with Google, but “My Library” could not be created. Check your connection and try Create library…');
+        render();
+        return { data, autoCreated };
+      }
+    }
+    if (openFirst && appMode === 'guest' && firstCode && libraries.has(firstCode)) {
+      await openLibrary(firstCode, { keep: true });
+    } else {
+      render();
+    }
+    return { data, autoCreated };
+  }
+  async function rememberLibraryWithAccount(code, name) {
+    if (!identityUser || !identitySession) return false;
+    await accountRequest('POST', {
+      libraries: [{ code, name: name || 'My charts' }]
+    });
+    return true;
+  }
+  async function forgetAccountLibrary(code) {
+    if (!identityUser || !identitySession) return;
+    await accountRequest('DELETE', { codes: [code] });
+  }
+  // Opening a known library while signed in adopts it too:
+  // account sync uploads every local library, so a library
+  // removed earlier and reopened from its link comes back.
+  function adoptKnownLibrary(code) {
+    if (!identityUser || !identitySession || accountCodes.has(code)) return;
+    syncAccountLibraries().catch((error) =>
+      console.warn('Could not remember the opened library with Google:', error));
+  }
+  function startGoogleSignIn(pending = null) {
+    if (!hostedStoreAvailable()) {
+      showToast('Google sign-in needs the hosted web version.');
+      return;
+    }
+    try {
+      if (pending) {
+        window.localStorage.setItem(IDENTITY_PENDING_KEY, JSON.stringify({
+          ...pending, path: window.location.pathname
+        }));
+      } else {
+        window.localStorage.removeItem(IDENTITY_PENDING_KEY);
+      }
+    } catch { /* pending intent just will not survive the redirect */ }
+    window.location.href = `${IDENTITY_ENDPOINT}/authorize?provider=google`;
+  }
+  function takeIdentityPending() {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(IDENTITY_PENDING_KEY));
+      window.localStorage.removeItem(IDENTITY_PENDING_KEY);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch { return null; }
+  }
+  // The OAuth return lands with tokens in the hash. Consume and
+  // clear it before anything else reads the address, then merge
+  // remembered libraries and finish any pending create.
+  async function handleIdentityCallback() {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const accessToken = params.get('access_token');
+    if (!accessToken) return false;
+    window.history.replaceState(null, '', pageUrl());
+    identitySession = {
+      accessToken,
+      refreshToken: params.get('refresh_token') || null,
+      expiresAt: params.get('expires_at')
+        ? Number(params.get('expires_at')) * 1000
+        : Date.now() + (Number(params.get('expires_in')) || 3600) * 1000
+    };
+    const pending = takeIdentityPending();
+    try {
+      await fetchIdentityUser();
+      const syncResult = await syncAccountLibraries({
+        openFirst: !pending || pending.action !== 'create',
+        allowAutoCreate: !pending || pending.action !== 'create'
+      });
+      render();
+      if (pending && pending.action === 'create') {
+        const name = pending.name || 'My charts';
+        const code = await createLibrary(name);
+        let remembered = false;
+        try {
+          remembered = await rememberLibraryWithAccount(code, name);
+        } catch (error) {
+          console.warn('Could not remember the new library with Google:', error);
+        }
+        showBookmarkStep(code, { remembered });
+      } else if (!syncResult || !syncResult.autoCreated) {
+        showToast(identityUser.email
+          ? `Signed in as ${identityUser.email}. Your library links are remembered.`
+          : 'Signed in with Google. Your library links are remembered.');
+      }
+    } catch (error) {
+      console.warn('Google sign-in failed:', error);
+      clearIdentitySession();
+      render();
+      showToast('Google sign-in could not be completed. Your magic links still work.');
+    }
+    return true;
+  }
+  async function restoreIdentitySession() {
+    if (!loadIdentitySession()) return false;
+    try {
+      if (!identityUser) await fetchIdentityUser();
+      await syncAccountLibraries({ openFirst: true });
+      render();
+      return true;
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        clearIdentitySession();
+        render();
+      } else {
+        // Offline or Identity not configured yet: keep the
+        // session and the magic-link flows fully working.
+        console.warn('Could not restore Google sign-in:', error);
+        render();
+      }
+      return false;
+    }
+  }
+
   // ---- Load / Save / manage library dialogs ----
   const showLibraryLinkError = errorShower(elements.libraryLinkError);
   const showSaveLibraryError = errorShower(elements.saveLibraryError);
   const showLibraryManageError = errorShower(elements.libraryManageError);
 
+  function refreshLoadLibraryDialog() {
+    const signedIn = Boolean(identityUser);
+    elements.libraryGoogleSection.hidden = signedIn;
+    // Signed in, there is no remember choice to make:
+    // opening a library adds it to the account.
+    elements.libraryKeepRow.hidden = signedIn;
+    elements.libraryKeepHint.hidden = signedIn;
+    elements.librarySignedInNote.hidden = !signedIn;
+    if (signedIn) {
+      elements.librarySignedInNote.textContent =
+        'You’re signed in with Google. Opening this library will add it to your account.';
+    }
+  }
+
   function openLoadLibraryDialog() {
     showLibraryLinkError(library && library.dead
       ? 'This library link no longer works — the library may have been deleted. Paste a library link; your charts here will merge into it.'
       : '');
+    refreshLoadLibraryDialog();
     if (!elements.loadLibraryDialog.open) openDialog(elements.loadLibraryDialog);
     elements.libraryCodeInput.focus();
   }
 
   function openSaveLibraryDialog() {
     showSaveLibraryError('');
+    const signedIn = Boolean(identityUser);
+    elements.saveLibraryTitle.textContent = signedIn
+      ? 'Create new library' : 'Create library';
+    elements.saveLibraryIntro.textContent = signedIn
+      ? 'You’re signed in, so it will be remembered with your Google account. You’ll also get its private magic link to copy, bookmark, or share.'
+      : 'Create a new online library for this chart. Either way, you get a private magic link that you can bookmark or share. This magic link is permanent, unless you delete the library. Anyone with the link can open and change the library.';
+    elements.libraryCreateGoogleButton.querySelector('span').textContent =
+      signedIn ? 'Create library' : 'Create and remember with Google';
+    // Signed in, there is no choice to offer: creating
+    // remembers with Google. The guest dialog keeps both.
+    elements.libraryCreateOr.hidden = signedIn;
+    elements.libraryCreateConfirmButton.hidden = signedIn;
+    elements.libraryCreateHint.hidden = signedIn;
     elements.libraryNameInput.value = 'My charts';
     if (!elements.saveLibraryDialog.open) openDialog(elements.saveLibraryDialog);
     elements.libraryNameInput.focus();
@@ -5317,25 +6427,86 @@
     showLibraryManageError('');
     setManageRenaming(false, { focus: false });
     showManageName(record.payload.name || 'My charts');
-    elements.libraryLinkInput.value = libraryLink(record.code);
+    elements.libraryRemoveAccountButton.hidden = !identityUser;
+    elements.libraryManageActions.classList.toggle('no-remove', !identityUser);
     if (!elements.manageLibraryDialog.open) openDialog(elements.manageLibraryDialog);
   }
   function manageRecord() {
     syncActiveRecord();
     return libraries.get(manageLibraryCode) || null;
   }
+  function fillShareLibraryDialog(record) {
+    const name = record.payload.name || 'My charts';
+    const link = libraryLink(record.code);
+    elements.shareLibraryTitle.textContent = `Share “${name}”`;
+    elements.libraryShareLinkInput.value = link;
+    elements.libraryShareDrag.href = link;
+    elements.libraryShareDrag.textContent = name;
+    elements.libraryShareEmail.href = libraryEmailHref(name, link);
+    elements.libraryShareEmail.textContent =
+      `Email the “${name}” link`;
+    const signedIn = Boolean(identityUser);
+    elements.libraryShareWarning.classList.toggle('warning-row', !signedIn);
+    elements.libraryShareWarningIcon.hidden = signedIn;
+    elements.libraryShareWarningText.textContent = signedIn
+      ? 'This magic link is permanent, unless you delete the library. Anyone with it has the same access to this library that you do.'
+      : 'This magic link is permanent, unless you delete the library. Anyone with it can open and change your library. There is no password and no way to recover a lost link, so keep it somewhere safe.';
+  }
+  function openShareLibraryDialog(code) {
+    syncActiveRecord();
+    const record = libraries.get(code || (library && library.code));
+    if (!record) return;
+    shareLibraryCode = record.code;
+    resetCopyButtons(elements.shareLibraryDialog);
+    fillShareLibraryDialog(record);
+    if (!elements.shareLibraryDialog.open) {
+      openDialog(elements.shareLibraryDialog);
+    }
+  }
 
-  function showBookmarkStep(code) {
+  function libraryEmailHref(name, link) {
+    return `mailto:?subject=${encodeURIComponent(`Seating chart library link: ${name}`)}`
+      + `&body=${encodeURIComponent(`${name} chart library: ${link}\n\nAnyone with this link can open and change the library, so keep it private.`)}`;
+  }
+  function showBookmarkStep(code, { remembered = false } = {}) {
+    resetCopyButtons(elements.bookmarkDialog);
     closeDialog(elements.saveLibraryDialog);
     closeDialog(elements.manageLibraryDialog);
+    closeDialog(elements.shareLibraryDialog);
+    syncActiveRecord();
+    const record = libraries.get(code);
+    const name = (record && record.payload.name)
+      || (library && library.code === code ? library.name : 'My charts');
     const link = libraryLink(code);
+    elements.bookmarkIntro.replaceChildren();
+    const intro = document.createElement('span');
+    intro.textContent = remembered
+      ? `You’re signed in with Google, so we’ll remember this link for you — sign in on another device and “${name}” will be there. Saving the link yourself is still a good backup, and anyone with the link can open and change the library, so keep it private.`
+      : 'This magic link is permanent, unless you delete the library. It is the only way back into your library. ';
+    elements.bookmarkIntro.append(intro);
+    if (!remembered) {
+      const strong = document.createElement('strong');
+      strong.className = 'unsaved';
+      strong.textContent =
+        'There is no password and no recovery if you lose it, so save it now.';
+      elements.bookmarkIntro.append(strong);
+    }
     elements.libraryBookmarkInput.value = link;
     elements.libraryBookmarkDrag.href = link;
-    elements.libraryBookmarkEmail.href =
-      `mailto:?subject=${encodeURIComponent('My seating chart library link')}`
-      + `&body=${encodeURIComponent(`My chart library: ${link}\n\nAnyone with this link can open and change the library, so keep it private.`)}`;
+    elements.libraryBookmarkDrag.textContent = name;
+    elements.libraryBookmarkEmail.href = libraryEmailHref(name, link);
+    elements.libraryBookmarkEmail.textContent =
+      `Email the “${name}” link`;
+    elements.bookmarkRememberedNote.hidden = !remembered;
+    if (remembered) {
+      elements.bookmarkRememberedNote.textContent =
+        '✓ Links remembered with Google. The magic link keeps working even if you sign out.';
+    }
+    // Google remembering is the safety net the checkbox was
+    // substituting for, so it does not gate Done.
+    elements.libraryBookmarkSavedRow.hidden = remembered;
     elements.libraryBookmarkSavedCheckbox.checked = false;
-    elements.libraryBookmarkDoneButton.disabled = true;
+    elements.libraryBookmarkDoneButton.disabled = !remembered;
     if (!elements.bookmarkDialog.open) openDialog(elements.bookmarkDialog);
     elements.libraryBookmarkInput.focus();
     elements.libraryBookmarkInput.select();
@@ -5357,6 +6528,7 @@
   elements.loadLibraryDialog.addEventListener('cancel', cancelLoadLibrary);
   wireDialogClose(elements.saveLibraryDialog, elements.saveLibraryCloseButton);
   wireDialogClose(elements.manageLibraryDialog, elements.manageLibraryCloseButton);
+  wireDialogClose(elements.shareLibraryDialog, elements.shareLibraryCloseButton);
   wireDialogClose(elements.bookmarkDialog, elements.bookmarkCloseButton);
   elements.libraryBookmarkSavedCheckbox.addEventListener('change', () => {
     elements.libraryBookmarkDoneButton.disabled = !elements.libraryBookmarkSavedCheckbox.checked;
@@ -5366,10 +6538,49 @@
     showToast('Your library is open. Save whenever you edit a chart.');
   });
 
-  elements.libraryLinkCopyButton.addEventListener('click', () =>
-    copyLink(elements.libraryLinkInput, 'Library link copied. Keep it private.'));
+  // Must-answer: Esc (the dialog 'cancel' event) and backdrop
+  // clicks do not dismiss it; Done applies the checkbox.
+  elements.rememberLibraryDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+  });
+  elements.rememberLibraryDoneButton.addEventListener('click', () => {
+    const keep = elements.rememberLibraryCheckbox.checked;
+    if (appMode === 'library' && library) {
+      library.keep = keep;
+      const record = libraries.get(library.code);
+      if (record) record.keep = keep;
+      writeLibraryCache();
+      render();
+    }
+    closeDialog(elements.rememberLibraryDialog);
+  });
+  // Signed in, there is no remember choice to make: opening
+  // an unknown link adds it to the account, and this notice
+  // only reports that. Unlike the remember popup it is
+  // freely dismissable (×, Done, Esc, or backdrop).
+  wireDialogClose(elements.libraryAddedDialog,
+    elements.libraryAddedCloseButton);
+  elements.libraryAddedDoneButton.addEventListener('click', () =>
+    closeDialog(elements.libraryAddedDialog));
+  function showRememberLibraryPopup() {
+    elements.rememberLibraryText.textContent =
+      `You opened “${library.name}” from its magic link. `
+      + 'Remember it in this browser so it is here next time?';
+    elements.rememberLibraryCheckbox.checked = true;
+    openDialog(elements.rememberLibraryDialog);
+    elements.rememberLibraryDoneButton.focus();
+  }
+  function showLibraryAddedNotice() {
+    elements.libraryAddedText.textContent =
+      `“${library.name}” was added to your Google account.`;
+    openDialog(elements.libraryAddedDialog);
+    elements.libraryAddedDoneButton.focus();
+  }
+
+  elements.libraryShareCopyButton.addEventListener('click', () =>
+    copyLink(elements.libraryShareLinkInput, elements.libraryShareCopyButton));
   elements.libraryBookmarkCopyButton.addEventListener('click', () =>
-    copyLink(elements.libraryBookmarkInput, 'Library link copied. Keep it private.'));
+    copyLink(elements.libraryBookmarkInput, elements.libraryBookmarkCopyButton));
 
   elements.libraryOpenButton.addEventListener('click', async () => {
     const code = parseLibraryCode(elements.libraryCodeInput.value);
@@ -5385,7 +6596,9 @@
     const token = loadLibraryToken;
     try {
       const mergedIds = await openLibrary(code, {
-        keep: elements.libraryKeepCheckbox.checked,
+        // Signed in, opening always remembers: the hidden
+        // checkbox's state must not make it session-only.
+        keep: Boolean(identityUser) || elements.libraryKeepCheckbox.checked,
         shouldContinue: () => token === loadLibraryToken
       });
       if (!mergedIds) return; // cancelled, or a save started meanwhile
@@ -5398,6 +6611,10 @@
           ? 'Library open. Your charts here were added — save to keep them there.'
           : 'Library open.');
       if (shouldSave && isDirty()) saveChanges();
+      if (identityUser) {
+        syncAccountLibraries().catch((error) =>
+          console.warn('Could not remember the opened library with Google:', error));
+      }
     } catch (error) {
       console.warn('Open library failed:', error);
       showLibraryLinkError(error.unavailable
@@ -5410,18 +6627,42 @@
     }
   });
 
-  elements.libraryCreateConfirmButton.addEventListener('click', async () => {
+  elements.libraryGoogleSignInButton.addEventListener('click', () => {
+    if (saveInFlight) {
+      showLibraryLinkError('Wait for the save to finish, then sign in.');
+      return;
+    }
+    startGoogleSignIn({ action: 'open' });
+  });
+
+  async function createLibraryFromDialog(rememberChoice) {
+    const rememberWithGoogle = rememberChoice || Boolean(identityUser);
     if (saveInFlight) {
       showSaveLibraryError('Wait for the save to finish, then create the library.');
       return;
     }
+    const name = elements.libraryNameInput.value.trim() || 'My charts';
+    if (rememberWithGoogle && !identityUser) {
+      // Sign in first; the pending intent finishes the create
+      // when Google sends the browser back.
+      startGoogleSignIn({ action: 'create', name });
+      return;
+    }
     elements.libraryCreateConfirmButton.disabled = true;
+    elements.libraryCreateGoogleButton.disabled = true;
     try {
-      const code = await createLibrary(
-        elements.libraryNameInput.value.trim() || 'My charts'
-      );
+      const code = await createLibrary(name);
       pendingSaveAfterOpen = false;
-      showBookmarkStep(code);
+      let remembered = false;
+      if (rememberWithGoogle) {
+        try {
+          remembered = await rememberLibraryWithAccount(code, name);
+        } catch (error) {
+          console.warn('Could not remember the new library with Google:', error);
+          showToast('Library created, but Google could not remember its link. Save the link yourself.');
+        }
+      }
+      showBookmarkStep(code, { remembered });
     } catch (error) {
       console.warn('Create library failed:', error);
       showSaveLibraryError(error.unavailable
@@ -5429,8 +6670,13 @@
         : serverErrorMessage(error, 'Could not create your library. Check your connection and try again.'));
     } finally {
       elements.libraryCreateConfirmButton.disabled = false;
+      elements.libraryCreateGoogleButton.disabled = false;
     }
-  });
+  }
+  elements.libraryCreateConfirmButton.addEventListener('click', () =>
+    createLibraryFromDialog(false));
+  elements.libraryCreateGoogleButton.addEventListener('click', () =>
+    createLibraryFromDialog(true));
 
   elements.libraryManageRenameButton.addEventListener('click', () => {
     const record = manageRecord();
@@ -5479,12 +6725,20 @@
       // through the multi-tab cache merge.
       const current = libraries.get(record.code) || record;
       current.payload.name = name;
+      touchRecordModified(current, []);
       if (library && library.code === record.code) library.name = name;
       writeLibraryCache();
       showManageName(name);
       setManageRenaming(false);
       render();
+      refreshManageDialog();
       if (libraries.has(record.code)) showToast('Library name saved.');
+      if (identityUser && accountCodes.has(record.code)) {
+        accountRequest('POST', {
+          libraries: [{ code: record.code, name }]
+        }).catch((error) =>
+          console.warn('Could not update the remembered library name:', error));
+      }
     } catch (error) {
       if (!libraries.has(record.code)) return; // forgotten/deleted meanwhile
       record.payload.name = previous;
@@ -5523,6 +6777,7 @@
           noteCacheDeletion(record.code, record.keep);
           if (browsedLibraryCode === record.code) browsedLibraryCode = null;
           closeDialog(elements.manageLibraryDialog);
+          closeDialog(elements.shareLibraryDialog);
           if (wasActive) {
             if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
             leaveActiveLibrary();
@@ -5626,6 +6881,9 @@
       noteCacheDeletion(record.code, record.keep);
       if (browsedLibraryCode === record.code) browsedLibraryCode = null;
       closeDialog(elements.manageLibraryDialog);
+      closeDialog(elements.shareLibraryDialog);
+      forgetAccountLibrary(record.code).catch((error) =>
+        console.warn('Could not forget the deleted library with Google:', error));
       if (wasActive) {
         if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
         leaveActiveLibrary();
@@ -5638,6 +6896,547 @@
         : 'Library deleted from the server.');
     } finally {
       elements.libraryDeleteButton.disabled = false;
+    }
+  });
+
+  // ---- Sign out: forget this browser, keep Google remembering ----
+  const showUnsavedSignOutError = errorShower(elements.unsavedSignOutError);
+  const showDeleteAccountError = errorShower(elements.deleteAccountError);
+  function signOutLibraries() {
+    syncActiveRecord();
+    return [...libraries.values()].map((record) => {
+      const dirtyCharts = browsedCharts(record)
+        .filter((entry) => entry.dirty)
+        .map((entry) => entry.chart.title || 'Untitled chart');
+      return {
+        code: record.code,
+        name: record.payload.name || 'My charts',
+        link: libraryLink(record.code),
+        dirty: dirtyCharts.length > 0,
+        dirtyCharts
+      };
+    });
+  }
+  function libraryLinkRow(entry) {
+    const block = document.createElement('div');
+    block.className = 'library-link';
+    block.dataset.libraryCode = entry.code;
+    const label = document.createElement('label');
+    label.textContent = entry.name;
+    const note = document.createElement('span');
+    note.className = 'unsaved';
+    note.textContent = ' (unsaved)';
+    note.hidden = !entry.dirty;
+    label.append(note);
+    const row = document.createElement('div');
+    row.className = 'share-link-row';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.value = entry.link;
+    input.setAttribute('aria-label', `Library link for ${entry.name}`);
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'copy-button';
+    copy.textContent = 'Copy';
+    copy.addEventListener('click', () => copyLink(input, copy));
+    row.append(input, copy);
+    block.append(label, row);
+    return block;
+  }
+  let signOutBusy = false;
+  let unsavedGateAction = { type: 'sign-out' };
+  function updateSignOutState() {
+    elements.signOutConfirmButton.disabled = signOutBusy;
+    elements.signOutCancelButton.disabled = signOutBusy;
+    elements.signOutCloseButton.disabled = signOutBusy;
+    elements.deleteAccountButton.disabled = signOutBusy;
+    elements.unsavedSignOutSaveButton.disabled = signOutBusy;
+    elements.unsavedSignOutAnywayButton.disabled = signOutBusy;
+    elements.unsavedSignOutCancelButton.disabled = signOutBusy;
+  }
+  function openSignOutDialog() {
+    if (!identityUser) return;
+    updateSignOutState();
+    if (!elements.signOutDialog.open) openDialog(elements.signOutDialog);
+    elements.signOutCancelButton.focus();
+  }
+  // Unsaved work gates the sign-out box, and removing a
+  // library from the Google account: list the unsaved charts
+  // in scope, then save them in one click (continuing to the
+  // next box) or go ahead anyway. With nothing unsaved, the
+  // next box opens directly.
+  function openUnsavedSignOutDialog(action = { type: 'sign-out' }) {
+    unsavedGateAction = action;
+    const entries = signOutLibraries().filter((entry) => entry.dirty
+      && (action.type !== 'remove-account' || entry.code === action.code));
+    if (!entries.length) return false;
+    elements.unsavedSignOutAnywayButton.textContent =
+      action.type === 'remove-account' ? 'Remove anyway' : 'Sign out anyway';
+    elements.unsavedSignOutList.replaceChildren(...entries.flatMap((entry) =>
+      entry.dirtyCharts.map((title) => {
+        const item = document.createElement('li');
+        const strong = document.createElement('strong');
+        strong.textContent = title;
+        item.append(strong, ` in ${entry.name}`);
+        return item;
+      })));
+    updateSignOutState();
+    if (!elements.unsavedSignOutDialog.open) {
+      openDialog(elements.unsavedSignOutDialog);
+    }
+    elements.unsavedSignOutSaveButton.focus();
+    return true;
+  }
+  function startSignOut() {
+    if (!identityUser) return;
+    showUnsavedSignOutError('');
+    if (!openUnsavedSignOutDialog()) openSignOutDialog();
+  }
+  // One click saves every unsaved chart in every library
+  // this browser knows, running the exact toolbar action per
+  // chart with no further confirmations. The loop stops at
+  // the first failure — a conflict, a dead link, an
+  // unreachable server — leaving the rest unsaved, rather
+  // than skipping ahead. The library and chart the user was
+  // viewing are restored either way. Returns the failure
+  // message, or null when everything saved.
+  async function signOutSaveAll(onlyCode = null) {
+    if (signOutBusy) return;
+    catchUpTabSync();
+    const originCode = appMode === 'library' && library ? library.code : null;
+    const originChartId = state.activeChartId;
+    signOutBusy = true;
+    showUnsavedSignOutError('');
+    updateSignOutState();
+    let failure = null;
+    try {
+      for (const record of [...libraries.values()]) {
+        if (onlyCode && record.code !== onlyCode) continue;
+        syncActiveRecord();
+        const current = libraries.get(record.code);
+        if (!current || !recordDirty(current)) continue;
+        const name = current.payload.name || 'My charts';
+        if (!activateRecord(current, null, { refreshShared: false })) {
+          failure = `Could not open “${name}”, so its changes are still unsaved.`;
+          break;
+        }
+        const dirtyIds = state.charts.filter(chartDirty).map((chart) => chart.id);
+        for (const chartId of dirtyIds) {
+          if (!state.charts.some((chart) => chart.id === chartId)) continue;
+          selectChart(chartId, { refreshShared: false });
+          if (!isDirty()) continue;
+          const title = activeChart().title || 'Untitled chart';
+          if (library.dead) {
+            failure = `“${name}” no longer works online, so “${title}” is still unsaved.`;
+            break;
+          }
+          lastSaveError = null;
+          const done = await saveLibraryChart(
+            { quiet: true, noConflictPrompt: true });
+          if (!done || isDirty()) {
+            failure = lastSaveError && lastSaveError.status === 409
+              ? `There's a newer online version of “${name}”, so “${title}” was not saved. Cancel and save it from the toolbar to choose which version wins.`
+              : `Could not save “${title}” in “${name}”. Check your connection; its changes are still unsaved, and so are any after it.`;
+            break;
+          }
+        }
+        if (failure) break;
+      }
+    } finally {
+      // Back to where the user was viewing.
+      syncActiveRecord();
+      const origin = originCode && libraries.get(originCode);
+      if (origin && (!library || library.code !== originCode)) {
+        activateRecord(origin, originChartId, { refreshShared: false });
+      } else if (origin && state.charts.some((chart) => chart.id === originChartId)) {
+        selectChart(originChartId, { refreshShared: false });
+      }
+      signOutBusy = false;
+      updateSignOutState();
+      render();
+    }
+    return failure;
+  }
+  // Shared landing for sign-out and account deletion: forget
+  // every library in this browser and land in a fresh guest
+  // session. writeLibraryCache keeps the deletion tombstones
+  // so another tab cannot resurrect the forgotten libraries
+  // from its cache merge.
+  function forgetBrowserLibraries(toast, { remote = false, reason = 'signed-out' } = {}) {
+    if (!remote) {
+      // Tell other tabs this is a sign-out that forgets
+      // libraries, not a session expiring.
+      identitySignOutMarker = String(Date.now());
+      try {
+        window.localStorage.setItem(
+          IDENTITY_SIGNOUT_KEY, identitySignOutMarker);
+      } catch { /* other tabs still clear the session */ }
+    }
+    syncActiveRecord();
+    for (const record of [...libraries.values()]) {
+      noteCacheDeletion(record.code, record.keep, reason);
+    }
+    libraries = new Map();
+    cacheBase = new Map();
+    try {
+      window.localStorage.removeItem(
+        'orchestra-seating-chart:account-excluded');
+    } catch { /* nothing to clear */ }
+    clearIdentitySession();
+    closeDialog(elements.unsavedSignOutDialog);
+    closeDialog(elements.signOutDialog);
+    closeDialog(elements.deleteAccountDialog);
+    if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
+    library = null;
+    collabSession = null;
+    appMode = 'guest';
+    state = defaultState();
+    savedCharts = savedMap(state.charts);
+    browsedLibraryCode = null;
+    browsedChartId = null;
+    clearHistory();
+    clearTabSelection();
+    clearGuestStorage();
+    resetMode();
+    writeLibraryCache();
+    render();
+    showToast(toast);
+  }
+  async function identityLogout() {
+    // Tell Identity first, while the token is still here;
+    // local forgetting happens either way.
+    if (!identitySession) return;
+    await identityRequest('/logout', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${identitySession.accessToken}` }
+    }).catch((error) => console.warn('Identity logout failed:', error));
+  }
+  function continueUnsavedGate() {
+    const action = unsavedGateAction;
+    unsavedGateAction = { type: 'sign-out' };
+    closeDialog(elements.unsavedSignOutDialog);
+    if (action.type === 'remove-account') {
+      const record = libraries.get(action.code);
+      if (record) openRemoveAccountLibraryDialog(record);
+    } else {
+      openSignOutDialog();
+    }
+  }
+  elements.unsavedSignOutSaveButton.addEventListener('click', async () => {
+    if (signOutBusy) return;
+    const action = unsavedGateAction;
+    const failure = await signOutSaveAll(
+      action.type === 'remove-account' ? action.code : null);
+    if (failure) {
+      // Stay in the gate, list refreshed to what is left.
+      openUnsavedSignOutDialog(action);
+      showUnsavedSignOutError(failure);
+      return;
+    }
+    continueUnsavedGate();
+  });
+  elements.unsavedSignOutAnywayButton.addEventListener('click', () => {
+    if (signOutBusy) return;
+    continueUnsavedGate();
+  });
+  const closeUnsavedGate = () => {
+    if (!signOutBusy) closeDialog(elements.unsavedSignOutDialog);
+  };
+  elements.unsavedSignOutCancelButton.addEventListener('click', closeUnsavedGate);
+  closeOnBackdrop(elements.unsavedSignOutDialog, closeUnsavedGate);
+  elements.unsavedSignOutDialog.addEventListener('cancel', (event) => {
+    if (signOutBusy) event.preventDefault();
+  });
+  wireDialogClose(elements.signOutDialog, elements.signOutCloseButton,
+    () => { if (!signOutBusy) closeDialog(elements.signOutDialog); });
+  elements.signOutDialog.addEventListener('cancel', (event) => {
+    if (signOutBusy) event.preventDefault();
+  });
+  elements.signOutCancelButton.addEventListener('click', () => {
+    if (!signOutBusy) closeDialog(elements.signOutDialog);
+  });
+  elements.signOutConfirmButton.addEventListener('click', async () => {
+    elements.signOutConfirmButton.disabled = true;
+    try {
+      await identityLogout();
+      forgetBrowserLibraries(
+        'Signed out. Libraries are forgotten in this browser; sign in with Google to get them back.');
+    } finally {
+      elements.signOutConfirmButton.disabled = false;
+    }
+  });
+
+  // ---- Remove one library from the Google account ----
+  // The library stays online under its magic link; Google
+  // stops remembering it and this browser forgets it, so
+  // automatic adoption cannot immediately add it back.
+  // Reopening its link while signed in adopts it again.
+  const showRemoveAccountLibraryError =
+    errorShower(elements.removeAccountLibraryError);
+  let removeAccountLibraryCode = null;
+  let removeAccountLibraryBusy = false;
+  function updateRemoveAccountLibraryState() {
+    elements.removeAccountLibraryConfirmButton.disabled =
+      removeAccountLibraryBusy;
+    elements.removeAccountLibraryCancelButton.disabled =
+      removeAccountLibraryBusy;
+    elements.removeAccountLibraryCloseButton.disabled =
+      removeAccountLibraryBusy;
+  }
+  function openRemoveAccountLibraryDialog(record) {
+    removeAccountLibraryCode = record.code;
+    const name = record.payload.name || 'My charts';
+    resetCopyButtons(elements.removeAccountLibraryDialog);
+    showRemoveAccountLibraryError('');
+    elements.removeAccountLibraryTitle.textContent =
+      `Remove “${name}” from your Google account?`;
+    const notDeleted = document.createElement('strong');
+    notDeleted.textContent = 'This does not delete it from the server.';
+    const sameAccess = document.createElement('strong');
+    sameAccess.textContent =
+      'Anyone with its link will still have the same access.';
+    elements.removeAccountLibraryText.replaceChildren(
+      notDeleted, ' ', sameAccess,
+      ' Google and this browser will forget it. '
+      + 'Copy its link if you may want it again.');
+    elements.removeAccountLibraryLinkInput.value = libraryLink(record.code);
+    updateRemoveAccountLibraryState();
+    if (!elements.removeAccountLibraryDialog.open) {
+      openDialog(elements.removeAccountLibraryDialog);
+    }
+    elements.removeAccountLibraryCancelButton.focus();
+  }
+  function startRemoveAccountLibrary() {
+    if (!identityUser || removeAccountLibraryBusy) return;
+    const record = manageRecord();
+    if (!record) return;
+    showUnsavedSignOutError('');
+    const action = { type: 'remove-account', code: record.code };
+    if (!openUnsavedSignOutDialog(action)) {
+      openRemoveAccountLibraryDialog(record);
+    }
+  }
+  const closeRemoveAccountLibrary = () => {
+    if (!removeAccountLibraryBusy) {
+      closeDialog(elements.removeAccountLibraryDialog);
+    }
+  };
+  elements.libraryRemoveAccountButton.addEventListener(
+    'click', startRemoveAccountLibrary);
+  wireDialogClose(elements.removeAccountLibraryDialog,
+    elements.removeAccountLibraryCloseButton, closeRemoveAccountLibrary);
+  elements.removeAccountLibraryCancelButton.addEventListener(
+    'click', closeRemoveAccountLibrary);
+  elements.removeAccountLibraryDialog.addEventListener('cancel', (event) => {
+    if (removeAccountLibraryBusy) event.preventDefault();
+  });
+  elements.removeAccountLibraryCopyButton.addEventListener('click', () =>
+    copyLink(elements.removeAccountLibraryLinkInput,
+      elements.removeAccountLibraryCopyButton));
+  elements.removeAccountLibraryConfirmButton.addEventListener('click', async () => {
+    if (removeAccountLibraryBusy) return;
+    syncActiveRecord();
+    const record = libraries.get(removeAccountLibraryCode);
+    if (!record) {
+      closeDialog(elements.removeAccountLibraryDialog);
+      return;
+    }
+    const name = record.payload.name || 'My charts';
+    removeAccountLibraryBusy = true;
+    updateRemoveAccountLibraryState();
+    showRemoveAccountLibraryError('');
+    try {
+      accountRemovalInFlight = (async () => {
+        if (accountSyncInFlight) await accountSyncInFlight.catch(() => {});
+        await forgetAccountLibrary(record.code);
+      })();
+      await accountRemovalInFlight;
+    } catch (error) {
+      console.warn('Remove library from Google account failed:', error);
+      showRemoveAccountLibraryError(serverErrorMessage(error,
+        'Could not remove it from your Google account. Check your connection and try again.'));
+      return;
+    } finally {
+      accountRemovalInFlight = null;
+      removeAccountLibraryBusy = false;
+      updateRemoveAccountLibraryState();
+    }
+    const wasActive = appMode === 'library' && library
+      && library.code === record.code;
+    libraries.delete(record.code);
+    noteCacheDeletion(record.code, record.keep, 'removed');
+    if (browsedLibraryCode === record.code) browsedLibraryCode = null;
+    if (manageLibraryCode === record.code) manageLibraryCode = null;
+    closeDialog(elements.removeAccountLibraryDialog);
+    closeDialog(elements.manageLibraryDialog);
+    closeDialog(elements.shareLibraryDialog);
+    if (wasActive) {
+      if (elements.libraryDialog.open) closeDialog(elements.libraryDialog);
+      leaveActiveLibrary();
+    } else {
+      writeLibraryCache();
+      render();
+    }
+    showToast(`Removed “${name}” from your Google account.`);
+  });
+
+  // ---- Delete account: delete means delete ----
+  // Deleting the account deletes the libraries remembered
+  // with it, the Google remembering, and the Identity user
+  // record itself, in that order. Keeping the libraries is
+  // the explicit opt-out.
+  let deleteAccountLibraries = [];
+  function renderDeleteAccountDialog() {
+    const keepFiles = elements.deleteAccountLibrariesCheckbox.checked;
+    const entries = deleteAccountLibraries;
+    elements.deleteAccountKeepRow.hidden = !entries.length;
+    elements.deleteAccountConfirmButton.textContent = 'Delete account';
+    elements.deleteAccountIntro.textContent = !entries.length
+      ? 'This deletes your account. This cannot be undone.'
+      : keepFiles
+        ? 'This deletes your account. Your files stay on the server, reachable only by their links — copy them now if you want to keep them.'
+        : 'This deletes your account and all your files on the server — every chart, every link. This cannot be undone.';
+    // Keeping the files offers one more chance to copy the
+    // links to copy before the account goes.
+    const showLinks = keepFiles && entries.length > 0;
+    elements.deleteAccountLibraryList.hidden = !showLinks;
+    elements.deleteAccountCopyAllButton.hidden = !showLinks || entries.length <= 1;
+    if (showLinks) {
+      const known = new Map(signOutLibraries().map((entry) => [entry.code, entry]));
+      elements.deleteAccountLibraryList.replaceChildren(...entries.map((entry) =>
+        libraryLinkRow(known.get(entry.code) || {
+          code: entry.code,
+          name: entry.name || 'My charts',
+          link: libraryLink(entry.code),
+          dirty: false
+        })));
+    }
+  }
+  async function openDeleteAccountDialog() {
+    if (!identityUser) return;
+    showDeleteAccountError('');
+    elements.deleteAccountLibrariesCheckbox.checked = false;
+    // Fresh list, so libraries remembered from another device
+    // are named (and deleted, unless kept) too.
+    try {
+      const data = await accountRequest('GET');
+      deleteAccountLibraries = (data && data.libraries) || accountLibraries;
+    } catch (error) {
+      console.warn('Could not refresh remembered libraries:', error);
+      deleteAccountLibraries = accountLibraries;
+    }
+    resetCopyButtons(elements.deleteAccountDialog);
+    renderDeleteAccountDialog();
+    closeDialog(elements.signOutDialog);
+    if (!elements.deleteAccountDialog.open) {
+      openDialog(elements.deleteAccountDialog);
+    }
+    elements.deleteAccountCancelButton.focus();
+  }
+  const backToSignOut = () => {
+    closeDialog(elements.deleteAccountDialog);
+    openSignOutDialog();
+  };
+  elements.deleteAccountButton.addEventListener('click', openDeleteAccountDialog);
+  wireDialogClose(elements.deleteAccountDialog,
+    elements.deleteAccountCloseButton, backToSignOut);
+  elements.deleteAccountCancelButton.addEventListener('click', backToSignOut);
+  elements.deleteAccountDialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    backToSignOut();
+  });
+  elements.deleteAccountLibrariesCheckbox.addEventListener('change',
+    renderDeleteAccountDialog);
+  elements.deleteAccountCopyAllButton.addEventListener('click', async () => {
+    const text = deleteAccountLibraries
+      .map((entry) => `${entry.name || 'My charts'}: ${libraryLink(entry.code)}`)
+      .join('\n');
+    if (!await copyText(elements.deleteAccountCopyAllButton, text,
+      '✓ Copied all links with names')) {
+      showDeleteAccountError('Copy failed; copy each link above manually.');
+    } else {
+      showDeleteAccountError('');
+    }
+  });
+  // Delete one library by code, collaboration links first:
+  // their owner secrets live only in the library, so deleting
+  // the library first would orphan them working forever.
+  async function deleteLibraryByCode(code) {
+    let payload = null;
+    try {
+      payload = (await fetchLibrary(code)).payload;
+    } catch (error) {
+      if (error.status === 404 || error.status === 410) {
+        return { alreadyGone: true, failedCollabs: 0 };
+      }
+      throw error;
+    }
+    syncActiveRecord();
+    const local = libraries.get(code);
+    const collabById = new Map();
+    for (const item of [...(payload.charts || []),
+      ...((local && local.payload.charts) || [])]) {
+      if (item.collab) collabById.set(item.collab.id, item.collab);
+    }
+    let failedCollabs = 0;
+    for (const collab of collabById.values()) {
+      try {
+        await deleteCollabObject(collab);
+      } catch (error) {
+        if (error.status !== 404 && error.status !== 410) failedCollabs += 1;
+      }
+    }
+    const { id } = await libraryIdAndKey(code);
+    await storeRequest('library', id, 'DELETE');
+    return { alreadyGone: false, failedCollabs };
+  }
+  elements.deleteAccountConfirmButton.addEventListener('click', async () => {
+    const keepLibraries = elements.deleteAccountLibrariesCheckbox.checked;
+    elements.deleteAccountConfirmButton.disabled = true;
+    elements.deleteAccountCancelButton.disabled = true;
+    showDeleteAccountError('');
+    try {
+      let failedCollabs = 0;
+      if (!keepLibraries) {
+        for (const entry of deleteAccountLibraries) {
+          try {
+            const result = await deleteLibraryByCode(entry.code);
+            failedCollabs += result.failedCollabs;
+          } catch (error) {
+            console.warn('Delete remembered library failed:', error);
+            showDeleteAccountError(
+              `Could not delete “${entry.name || 'My charts'}”, so your account was not deleted. Check your connection and try again. Libraries already deleted stay deleted.`);
+            renderDeleteAccountDialog();
+            return;
+          }
+        }
+      }
+      // Remembering first, the Identity user last, both in the
+      // account function. A partial failure says exactly what
+      // is gone and what is not, and stays here for a retry.
+      try {
+        await accountRequest('DELETE', { account: true });
+      } catch (error) {
+        console.warn('Delete account failed:', error);
+        const partial = error.data && error.data.rememberingDeleted;
+        showDeleteAccountError(partial
+          ? `${!keepLibraries && deleteAccountLibraries.length ? 'The remembered libraries and Google remembering were deleted, but' : 'Google remembering was deleted, but'} your account itself could not be deleted, so it still exists. Try again.`
+          : 'Could not delete your account. Check your connection and try again.');
+        return;
+      }
+      await identityLogout();
+      forgetBrowserLibraries(failedCollabs
+        ? 'Account deleted, but a collaboration link could not be deleted and may still work.'
+        : keepLibraries && deleteAccountLibraries.length
+          ? 'Account deleted. Your files still work with their links.'
+          : 'Account deleted.',
+        { reason: keepLibraries ? 'removed' : 'deleted' });
+    } finally {
+      elements.deleteAccountConfirmButton.disabled = false;
+      elements.deleteAccountCancelButton.disabled = false;
     }
   });
 
@@ -5721,7 +7520,8 @@
     const hash = window.location.hash;
     const libraryMatch = hash.match(/^#library=([A-Za-z0-9_-]+)$/);
     const collabMatch = hash.match(/^#c=([A-Za-z0-9]{10})\.([A-Za-z0-9_-]{22})$/);
-    const shareMatch = /^#(?:chart=[A-Za-z0-9_-]+|s=[A-Za-z0-9]{10}\.[A-Za-z0-9_-]{22})$/.test(hash);
+    const shareMatch = /^#chart=[A-Za-z0-9_-]+$/.test(hash);
+    const authMatch = /^#access_token=/.test(hash);
 
     // An explicit link in the address wins over a stored
     // collaboration session (a make-copy tab inherits the session
@@ -5729,8 +7529,8 @@
     // With no link, reloading a collaboration tab reopens the
     // shared chart instead of falling back to a kept library.
     const storedCollab = readCollabSession();
-    if (storedCollab && (libraryMatch || shareMatch)) clearCollabSession();
-    const restoreCollab = storedCollab && !libraryMatch && !collabMatch && !shareMatch
+    if (storedCollab && (libraryMatch || shareMatch || authMatch)) clearCollabSession();
+    const restoreCollab = storedCollab && !libraryMatch && !collabMatch && !shareMatch && !authMatch
       ? storedCollab : null;
 
     // The guest chart loads first so opening a library can merge it.
@@ -5749,7 +7549,10 @@
       library = {
         code: record.code, name: record.payload.name || 'My charts',
         keep: Boolean(record.keep), baseUpdatedAt: record.baseUpdatedAt,
-        entries: new Map(), dead: Boolean(record.dead), offline: false
+        modifiedAt: latestTimestamp(record.modifiedAt,
+          record.payload.modifiedAt, record.baseUpdatedAt),
+        entries: new Map(), dead: Boolean(record.dead),
+        deadReason: record.deadReason || null, offline: false
       };
       applyLibraryPayload(record.payload, {
         keepActiveId: tabSelection.charts[record.code] || null,
@@ -5758,7 +7561,7 @@
       restoreHistory(record.history);
       browsedLibraryCode = record.code;
       browsedChartId = state.activeChartId;
-      writeLibraryCache(); // persist a migrated single-library cache
+      writeLibraryCache();
       syncActiveRecord();
       lastIncomingRecords.set(record.code, recordJson(libraries.get(record.code)));
     }
@@ -5786,13 +7589,25 @@
     // exception: the library on screen is its real destination.
     // Stored collaboration and kept-library states above render
     // immediately, and a plain guest visit never sees loading.
-    const linkPending = Boolean(libraryMatch || collabMatch
+    const linkPending = Boolean(libraryMatch || collabMatch || authMatch
       || (shareMatch && appMode !== 'library'));
+    // Show Sign out immediately when a session is stored; the
+    // account merge itself runs after the main startup flow.
+    if (!authMatch) loadIdentitySession();
     elements.startupLoading.hidden = !linkPending;
     storageReady = true;
     render();
     if (recovered && appMode === 'guest') {
       showToast('Recovered your guest chart from before the browser closed unexpectedly.');
+    }
+    if (authMatch) {
+      try {
+        await handleIdentityCallback();
+      } finally {
+        elements.startupLoading.hidden = true;
+      }
+      processPendingTabSync();
+      return;
     }
 
     if (libraryMatch) {
@@ -5803,14 +7618,53 @@
         showToast('That library link could not be read.');
         return;
       }
+      let identityRestoreHandled = false;
       try {
         // A direct link to a new library stays this-tab-only
-        // until it is opened with Remember checked; a library
-        // already known here keeps its remembered state.
+        // until remembering is settled; a library already
+        // known here keeps its remembered state.
         const known = libraries.get(code);
         await openLibrary(code, { keep: known ? known.keep : false });
-        if (!known || !known.keep) {
-          showToast('This library will not be remembered in this browser. Open another library… with remember in browser checked to keep it here.');
+        if (!known && identitySession) {
+          // Signed in, opening the link adopts the library
+          // into the account; there is no remember choice.
+          // Restore first so the notice only claims the
+          // addition after account sync has actually done it.
+          identityRestoreHandled = true;
+          const restored = await restoreIdentitySession();
+          if (restored && identityUser && accountCodes.has(code)) {
+            library.keep = true;
+            const record = libraries.get(code);
+            if (record) record.keep = true;
+            writeLibraryCache();
+            render();
+            showLibraryAddedNotice();
+          } else if (!identitySession) {
+            // The stored session was invalid and has been
+            // cleared, so this is really a signed-out open:
+            // ask the usual must-answer remember question,
+            // with the library still session-only until Done.
+            showRememberLibraryPopup();
+          } else {
+            // Still signed in, but the account could not be
+            // reached. Keep the library in this browser so a
+            // later sync can adopt it, and say plainly that
+            // it has not been added yet.
+            library.keep = true;
+            const record = libraries.get(code);
+            if (record) record.keep = true;
+            writeLibraryCache();
+            render();
+            showToast(`Opened “${library.name},” but it could not be added to your Google account yet.`);
+          }
+        } else if (!known) {
+          // Signed out, ask rather than toast for a choice
+          // with data-loss stakes, defaulting to remember,
+          // and require an answer (no Esc/backdrop
+          // dismissal). Until Done, the library stays
+          // session-only, so closing the tab first is the
+          // safe outcome.
+          showRememberLibraryPopup();
         }
       } catch (error) {
         console.warn('Open library link failed:', error);
@@ -5821,6 +7675,7 @@
       } finally {
         elements.startupLoading.hidden = true;
       }
+      if (!identityRestoreHandled) restoreIdentitySession().catch(() => {});
       return;
     }
 
@@ -5838,11 +7693,13 @@
       } finally {
         elements.startupLoading.hidden = true;
       }
+      restoreIdentitySession().catch(() => {});
       return;
     }
 
     if (restoreCollab) {
       await restoreCollabSession(restoreCollab);
+      restoreIdentitySession().catch(() => {});
       return;
     }
 
@@ -5853,30 +7710,8 @@
       elements.startupLoading.hidden = true;
     }
     processPendingTabSync();
+    restoreIdentitySession().catch(() => {});
   }
-
-  elements.resetButton.addEventListener('click', async () => {
-    const chart = activeChart();
-    if (!(await confirmAction(`Reset “${chart.title}”? Labels, hidden chairs, colors, stands, and layout options will be cleared. The title, notes, and row counts will stay.`, { confirmLabel: 'Reset chart' }))) return;
-    commit((mutableChart) => {
-      mutableChart.rows.forEach((row) => {
-        row.labels = [];
-        row.labelSize = 15;
-      });
-      mutableChart.slots = {};
-      mutableChart.straightRows = 0;
-      mutableChart.showNumbers = true;
-      mutableChart.restartNumbers = false;
-      mutableChart.rowLetters = false;
-      mutableChart.showStands = false;
-      mutableChart.sharedStands = {};
-      mutableChart.flip = false;
-      mutableChart.seatSize = 100;
-      mutableChart.podiumEnabled = true;
-      mutableChart.podiumStand = true;
-    }, 'Chart reset. Undo can restore the previous version during this session.',
-    'Nothing to reset — the chart is already in its reset state.');
-  });
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
