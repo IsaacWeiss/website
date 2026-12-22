@@ -104,11 +104,11 @@ textarea { resize: vertical; line-height: 1.45; }
    two rows; labels never wrap or clip, cards shrink instead. */
 .top-strip {
   position: relative; display: grid; gap: 6px;
-  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 312px);
   margin-bottom: 8px; align-items: stretch;
 }
 .top-strip:has(> .guest-slot) {
-  grid-template-columns: minmax(0, 354px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+  grid-template-columns: minmax(0, 354px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 312px);
 }
 @media (min-width: 1300px) {
   /* Wide enough that the guest note fits on one line: the slot
@@ -116,7 +116,7 @@ textarea { resize: vertical; line-height: 1.45; }
      1366px) instead of wrapping the note to two lines. Only
      while dirty, and not when the banner needs the whitespace. */
   .top-strip:has(> .guest-slot .guest-note.unsaved):not(:has(> .app-banner:not([hidden]))) {
-    grid-template-columns: 444px minmax(0, 1fr) minmax(0, 272px) minmax(0, 292px);
+    grid-template-columns: 444px minmax(0, 1fr) minmax(0, 272px) minmax(0, 312px);
   }
   .top-strip:has(> .guest-slot .guest-note.unsaved):not(:has(> .app-banner:not([hidden]))) .guest-note {
     white-space: nowrap;
@@ -162,6 +162,45 @@ textarea { resize: vertical; line-height: 1.45; }
 .sync-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); }
 #make-copy-button,
 #chart-library-button, #get-collab-link-button { grid-column: 1 / -1; }
+.google-icon { width: 14px; height: 14px; flex: none; }
+.google-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.dialog-or {
+  display: flex; align-items: center; gap: 8px; margin: 10px 0;
+  color: #555; font-size: 14px;
+}
+.dialog-or::before, .dialog-or::after {
+  content: ""; flex: 1; border-top: 1px solid #bbb;
+}
+.dialog-or[hidden], .hint[hidden], .check-row[hidden] { display: none; }
+.library-manage-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.library-manage-actions button { min-width: 0; white-space: nowrap; }
+.library-manage-actions.no-remove #library-delete-button { flex: 1; }
+.library-link-list { display: grid; gap: 10px; margin: 10px 0; max-height: 300px; overflow-y: auto; }
+.library-link label { display: block; margin-bottom: 3px; }
+.sign-out-save-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.unsaved-sign-out-list { margin: 6px 0 10px; padding-left: 22px; max-height: 240px; overflow-y: auto; }
+.copy-button { flex: none; min-width: 88px; white-space: nowrap; }
+.library-open-link-row {
+  margin: 0; text-align: right; font-size: 14px; color: #444;
+}
+.library-panel-actions .library-open-link {
+  display: inline; width: auto; margin: 0; padding: 0;
+  border: 0; background: transparent; color: #0000ee;
+  font: inherit; text-decoration: underline; cursor: pointer;
+}
+.library-panel-actions .library-open-link:hover:not(:disabled) {
+  background: transparent;
+}
+.sign-out-actions {
+  display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px;
+  margin-top: 14px;
+}
+.sign-out-actions button { min-width: 0; white-space: nowrap; }
+.library-panel-actions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
 .strip-buttons button {
   min-width: 0; margin: 0; padding: 2px 6px;
   text-align: center; white-space: nowrap; line-height: 1.15;
@@ -194,7 +233,12 @@ textarea { resize: vertical; line-height: 1.45; }
 #library-unsaved-note { flex: none; }
 .library-button { font-weight: 700; }
 .library-button { position: relative; }
-.book-icon { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); }
+.book-icon, .library-google-icon {
+  position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
+}
+.book-icon[hidden], .library-google-icon[hidden] { display: none; }
+.library-button { padding-left: 26px !important; }
+.library-dropdown-arrow { flex: none; }
 .library-dropdown-arrow { display: inline-block; transform: scaleX(1.7); }
 /* Sharing active: people icon and the banner's pale yellow, so
    the button itself carries the state. */
@@ -224,7 +268,7 @@ textarea { resize: vertical; line-height: 1.45; }
   /* Proportional shrink would clip labels here; two columns
      at capped widths instead: slot/Export, then Sync/banner. */
   .top-strip, .top-strip:has(> .guest-slot), .top-strip.collab-strip {
-    grid-template-columns: minmax(0, 354px) minmax(0, 292px);
+    grid-template-columns: minmax(0, 354px) minmax(0, 312px);
     justify-content: space-between;
   }
   .controls-slot { grid-column: 1; grid-row: 1; max-width: 232px; }
@@ -362,15 +406,24 @@ textarea { resize: vertical; line-height: 1.45; }
   box-shadow: none; padding: 16px;
   font-family: "Times New Roman", Times, serif; font-size: 16px;
 }
-.library-dialog { width: min(560px, calc(100vw - 48px)); padding: 20px; }
+.library-dialog { width: min(620px, calc(100vw - 48px)); padding: 20px; }
 .share-dialog { width: min(560px, calc(100vw - 32px)); }
 .confirm-dialog, .panel-dialog { width: min(440px, calc(100vw - 32px)); }
 .library-dialog::backdrop, .share-dialog::backdrop, .confirm-dialog::backdrop {
   background: rgba(0, 0, 0, 0.25);
 }
-.library-dialog-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.library-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.library-dialog-header-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.library-dialog-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .library-dialog-header h2 { margin: 0; font-size: 16px; }
-.library-dialog-header span { font-size: 16px; font-weight: 400; }
+.library-dialog-header .saved-with-google-badge {
+  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  border: 1px solid #bbb; background: #f7f7f7; padding: 2px 6px;
+  font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  font-size: 12px; font-weight: 400; line-height: 1.2; white-space: nowrap;
+}
+.library-dialog-header .saved-with-google-badge[hidden] { display: none; }
+.saved-with-google-badge .google-icon { width: 12px; height: 12px; }
 .library-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .library-dialog-actions button { min-width: 0; overflow-wrap: break-word; }
 .library-dialog-spacer { flex: 1; }
@@ -432,10 +485,21 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 .shared-live-box:hover { background: #ffefb0; }
 .shared-live-box:focus-visible { outline: 2px solid #5b7fa6; outline-offset: 1px; }
 .shared-live-box .strip-icon { width: 14px; height: 14px; }
-.chart-file-name, .chart-file-meta {
+.chart-file-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.chart-file-name { font-weight: 400; }
+.chart-file-name {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0; font-weight: 400;
+}
+.chart-file-name-text {
+  min-width: 0; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.unsaved-dot {
+  flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background: #c00000;
+}
 .chart-file-meta { color: #444; font-size: 12px; }
 .chart-file.selected .chart-file-meta { color: #334155; }
 
@@ -513,34 +577,47 @@ button[hidden] { display: none !important; }
 /* Library switcher: anchored under the library-name button,
    libraries left, charts right; stacks on phone widths. */
 .library-dialog {
-  position: fixed; margin: 0; padding: 12px; overflow-y: auto;
+  position: fixed; margin: 0; padding: 12px;
+  overflow-x: hidden; overflow-y: auto;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
 }
 .library-dialog::backdrop { background: rgba(0, 0, 0, 0.15); }
 .library-panels {
-  display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 12px;
+  display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px;
   align-items: start;
 }
-.library-panel { min-width: 0; display: grid; gap: 8px; }
+.library-panel {
+  min-width: 0; display: grid; gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
 .library-panel-actions { display: grid; gap: 6px; }
 .library-panel-actions button { width: 100%; margin: 0; padding: 4px 8px; }
 .library-charts-header {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
 }
 .library-charts-header h3 {
-  margin: 0; font-size: 16px; white-space: nowrap;
+  margin: 0; min-width: 0; font-size: 16px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
 }
-.browsed-note { margin: 0; font-size: 14px; color: #444; }
+#chart-library-count { flex: none; white-space: nowrap; }
 .library-dialog .chart-library { max-height: 320px; }
 .library-file { position: relative; cursor: pointer; }
-.library-file-meta { display: flex; align-items: center; gap: 3px; overflow: visible; }
-.library-file-meta .library-remember-checkbox { margin-left: auto; }
+.library-file-meta {
+  display: flex; flex-wrap: wrap; align-items: center;
+  column-gap: 3px; row-gap: 1px; overflow: visible;
+}
 .library-file-meta span { flex: none; }
+.library-file-meta .library-remember-control {
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.library-file-meta .library-meta-prefix {
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis;
+}
 .library-remember-checkbox { width: 13px; height: 13px; margin: 0 1px; flex: none; cursor: pointer; accent-color: #0075ff; }
 .library-row-actions {
-  position: absolute; right: 6px; top: 5px;
-  display: flex; gap: 4px; opacity: 0; pointer-events: none;
+  flex: none; display: flex; flex-direction: column; gap: 4px;
+  opacity: 0; pointer-events: none;
 }
 .library-file:hover .library-row-actions,
 .library-file:focus-within .library-row-actions,
