@@ -78,6 +78,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .wide-button { width: auto; margin-top: 6px; }
 .hint, .inline-hint, .mode-instructions { font-size: 16px; line-height: 1.25; }
 .hint { margin: 4px 0 0; }
+#confirm-dialog-message ul { margin: 6px 0; padding-left: 24px; }
 .green-hint, .inline-hint { color: #00a000; }
 .inline-hint { margin: 0 0 2px 22px; }
 .mode-instructions { margin: 10px 0; }
@@ -174,6 +175,7 @@ textarea { resize: vertical; line-height: 1.45; }
   content: ""; flex: 1; border-top: 1px solid #bbb;
 }
 .dialog-or[hidden], .hint[hidden], .check-row[hidden] { display: none; }
+#library-google-section[hidden] { display: none; }
 .library-manage-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
 .library-manage-actions button { min-width: 0; white-space: nowrap; }
 .library-manage-actions.no-remove #library-delete-button { flex: 1; }
@@ -423,6 +425,7 @@ textarea { resize: vertical; line-height: 1.45; }
   font-size: 12px; font-weight: 400; line-height: 1.2; white-space: nowrap;
 }
 .library-dialog-header .saved-with-google-badge[hidden] { display: none; }
+.library-dialog-header-actions button[hidden] { display: none; }
 .saved-with-google-badge .google-icon { width: 12px; height: 12px; }
 .library-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .library-dialog-actions button { min-width: 0; overflow-wrap: break-word; }

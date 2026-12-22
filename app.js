@@ -289,7 +289,8 @@
       // conflict prompt must never read as a choice the user made.
       return new Promise((resolve) => confirmQueue.push({ message, options, resolve }));
     }
-    elements.confirmDialogMessage.textContent = message;
+    elements.confirmDialogMessage.replaceChildren(
+      ...(Array.isArray(message) ? message : [message]));
     elements.confirmOkButton.textContent = options.confirmLabel || 'OK';
     elements.confirmCancelButton.textContent = options.cancelLabel || 'Cancel';
     elements.confirmAltButton.hidden = !options.altLabel;
@@ -1083,7 +1084,12 @@
     elements.chartLibraryButton.querySelector('.book-icon')
       .toggleAttribute('hidden', Boolean(identityUser));
     elements.savedWithGoogleBadge.hidden = !identityUser;
+    elements.librarySignInButton.hidden = Boolean(identityUser);
     elements.librarySignOutButton.hidden = !identityUser;
+    // Signing in in another tab moots the explanation.
+    if (identityUser && elements.signInDialog.open) {
+      closeDialog(elements.signInDialog);
+    }
     // An Open dialog left up while sign-in state changes in
     // another tab follows the new state too.
     if (elements.loadLibraryDialog.open) refreshLoadLibraryDialog();
@@ -2221,6 +2227,26 @@
     closeLibraryDialog();
     startSignOut();
   });
+  // Signed out with a library open, the switcher header is
+  // where Google shows; it explains itself before sending
+  // the browser to the sign-in page.
+  elements.librarySignInButton.addEventListener('click', () => {
+    closeLibraryDialog();
+    if (identityUser) return;
+    showSignInError('');
+    if (!elements.signInDialog.open) openDialog(elements.signInDialog);
+    elements.signInCancelButton.focus();
+  });
+  const closeSignInDialog = () => closeDialog(elements.signInDialog);
+  elements.signInCancelButton.addEventListener('click', closeSignInDialog);
+  closeOnBackdrop(elements.signInDialog, closeSignInDialog);
+  elements.signInContinueButton.addEventListener('click', () => {
+    if (saveInFlight) {
+      showSignInError('Wait for the save to finish, then sign in.');
+      return;
+    }
+    startGoogleSignIn({ action: 'open' });
+  });
 
   // New/Duplicate/Delete act on the browsed library. In a
   // non-active library they edit its record (unsaved, like any
@@ -2357,10 +2383,10 @@
     const collab = record.dead ? source.collab
       : await latestCollabFor(record.code, chart.id, source.collab);
     const sharedNote = collab
-      ? ' This breaks its collaboration link for everyone.' : '';
+      ? ' This breaks its sharing link for everyone.' : '';
     const undoNote = ' This can be undone.';
     const lastNote = isLastChart
-      ? ' This is the last chart, so the library will be empty on the server until you save the fresh chart that replaces it.'
+      ? ' This is the last chart, so the library will be empty.'
       : '';
     if (!(await confirmAction(`Delete “${chart.title}”?${sharedNote}${lastNote}${undoNote}`,
       { confirmLabel: 'Delete' }))) return;
@@ -2931,11 +2957,9 @@
     link.target = '_blank';
     link.rel = 'noopener';
     return [
-      'Click ', quoted('Save'),
-      ' to save the chart data file to your computer. When you return to this page later, '
-      + 'you can open the file by clicking the ', quoted('Load data file…'),
-      ' button at the top of the page, or load it on ', link,
-      '. Treat the file as private if it contains student names.'
+      'Save the chart as a plain-text (.txt) data file to your computer. '
+      + 'Reopen it later with ', quoted('Load data file…'), ' or on ', link,
+      '. Treat it as private if it contains student names.'
     ];
   }
 
@@ -5012,11 +5036,57 @@
       }
       if (error.status !== 409 || force || noConflictPrompt) throw error;
       if (includeActive) {
+        // Name the charts whose online version differs from
+        // what this save would write, so the choice is about
+        // those charts rather than the library in the abstract.
+        let conflictTitles = [];
+        try {
+          const latest = await fetchLibrary(targetCode);
+          const ours = new Map(payloadObject.charts.map((item) => [item.id, item]));
+          const theirs = new Map((latest.payload.charts || [])
+            .map((item) => [item.id, item]));
+          const titleOf = (item) => {
+            const chart = item && chartFromData(item.data, item.id);
+            return (chart && chart.title) || 'Untitled chart';
+          };
+          const differs = (a, b) => {
+            if (!a || !b) return true;
+            const chartA = chartFromData(a.data, a.id);
+            const chartB = chartFromData(b.data, b.id);
+            return !chartA || !chartB
+              || canonicalChart(chartA) !== canonicalChart(chartB);
+          };
+          for (const id of new Set([...ours.keys(), ...theirs.keys()])) {
+            if (differs(ours.get(id), theirs.get(id))) {
+              conflictTitles.push(titleOf(theirs.get(id) || ours.get(id)));
+            }
+          }
+        } catch { /* fall back to the open chart below */ }
+        if (!conflictTitles.length) {
+          conflictTitles = [activeChart().title || 'Untitled chart'];
+        }
+        const plural = conflictTitles.length > 1;
+        const heading = document.createElement('strong');
+        heading.textContent = plural
+          ? 'There’s a new online version of the following charts:'
+          : 'There’s a newer online version of this chart.';
+        const message = [heading];
+        if (plural) {
+          const list = document.createElement('ul');
+          for (const title of conflictTitles) {
+            const item = document.createElement('li');
+            item.textContent = title;
+            list.append(item);
+          }
+          message.push(list);
+        } else {
+          message.push(document.createElement('br'));
+        }
+        message.push(
+          `You can discard your unsaved changes and use the online version${plural ? 's' : ''}, `
+          + `or you can save now and overwrite the online version${plural ? 's' : ''}.`);
         const choice = await confirmAction(
-          'There’s a newer online version of your library. ' +
-          'Overwrite it with this version, or use the online version? ' +
-          'Using the online version loses unsaved changes here. ' +
-          'Overwriting saves the open chart; unsaved changes to other charts stay unsaved here.',
+          message,
           { confirmLabel: 'Overwrite online version', altLabel: 'Use online version' }
         );
         if (choice === 'alt') {
@@ -5510,22 +5580,32 @@
     }
     let source = chart;
     if (chartDirty(chart)) {
+      elements.collabNote.textContent = '';
       const saved = savedCharts.get(chart.id);
       if (!saved) {
-        showToast('Save this chart to your library first, then share it.');
-        return null;
-      }
-      const saveFirst = await confirmAction(
-        'This chart has unsaved changes. The collaboration link will show the latest saved version. Save first?',
-        { confirmLabel: 'Save first', cancelLabel: 'Generate anyway' }
-      );
-      if (saveFirst) {
+        // A toast would hide behind this dialog; offer the
+        // save right here, like the sign-out gate does.
+        const saveNow = await confirmAction(
+          'This chart has not been saved to your library yet. Save it now so it can be shared?',
+          { confirmLabel: 'Save now' }
+        );
+        if (!saveNow) return null;
         await saveLibraryChart();
         if (chartDirty(chart)) return null;
       } else {
-        source = JSON.parse(saved);
+        const saveFirst = await confirmAction(
+          'This chart has unsaved changes. The collaboration link will show the latest saved version.',
+          { confirmLabel: 'Save and share', cancelLabel: 'Share without saving' }
+        );
+        if (saveFirst) {
+          await saveLibraryChart();
+          if (chartDirty(chart)) return null;
+        } else {
+          source = JSON.parse(saved);
+        }
       }
     }
+    elements.collabNote.textContent = 'Creating collaboration link…';
     const key = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
     const ownerSecret = randomCode();
     const payload = await encryptCollabChart(key, source);
@@ -6352,6 +6432,7 @@
 
   // ---- Load / Save / manage library dialogs ----
   const showLibraryLinkError = errorShower(elements.libraryLinkError);
+  const showSignInError = errorShower(elements.signInError);
   const showSaveLibraryError = errorShower(elements.saveLibraryError);
   const showLibraryManageError = errorShower(elements.libraryManageError);
 
@@ -6361,7 +6442,6 @@
     // Signed in, there is no remember choice to make:
     // opening a library adds it to the account.
     elements.libraryKeepRow.hidden = signedIn;
-    elements.libraryKeepHint.hidden = signedIn;
     elements.librarySignedInNote.hidden = !signedIn;
     if (signedIn) {
       elements.librarySignedInNote.textContent =
@@ -6385,7 +6465,7 @@
       ? 'Create new library' : 'Create library';
     elements.saveLibraryIntro.textContent = signedIn
       ? 'You’re signed in, so it will be remembered with your Google account. You’ll also get its private magic link to copy, bookmark, or share.'
-      : 'Create a new online library for this chart. Either way, you get a private magic link that you can bookmark or share. This magic link is permanent, unless you delete the library. Anyone with the link can open and change the library.';
+      : 'Create a new online library for this chart. You’ll get a magic link to bookmark or share; it is permanent unless you delete the library, and anyone with it can open and change the library.';
     elements.libraryCreateGoogleButton.querySelector('span').textContent =
       signedIn ? 'Create library' : 'Create and remember with Google';
     // Signed in, there is no choice to offer: creating
@@ -6481,7 +6561,7 @@
     elements.bookmarkIntro.replaceChildren();
     const intro = document.createElement('span');
     intro.textContent = remembered
-      ? `You’re signed in with Google, so we’ll remember this link for you — sign in on another device and “${name}” will be there. Saving the link yourself is still a good backup, and anyone with the link can open and change the library, so keep it private.`
+      ? `You’re signed in with Google, so Google will remember the link, and “${name}” will be there when you sign in again. Saving the link yourself is still a good backup. The magic link works for anyone, even if they’re not signed in, so keep it private.`
       : 'This magic link is permanent, unless you delete the library. It is the only way back into your library. ';
     elements.bookmarkIntro.append(intro);
     if (!remembered) {
@@ -6497,11 +6577,6 @@
     elements.libraryBookmarkEmail.href = libraryEmailHref(name, link);
     elements.libraryBookmarkEmail.textContent =
       `Email the “${name}” link`;
-    elements.bookmarkRememberedNote.hidden = !remembered;
-    if (remembered) {
-      elements.bookmarkRememberedNote.textContent =
-        '✓ Links remembered with Google. The magic link keeps working even if you sign out.';
-    }
     // Google remembering is the safety net the checkbox was
     // substituting for, so it does not gate Done.
     elements.libraryBookmarkSavedRow.hidden = remembered;
