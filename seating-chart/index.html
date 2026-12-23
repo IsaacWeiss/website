@@ -20,6 +20,11 @@
         <input id="import-file-input" type="file" accept=".txt,text/plain" hidden>
       </section>
 
+      <section id="no-chart-mode" class="mode-panel" aria-label="No chart open" hidden>
+        <h2>No chart open</h2>
+        <p class="mode-instructions">Editing controls will appear here when a chart is open.</p>
+      </section>
+
       <section id="main-mode" class="mode-panel" aria-label="Main chart controls">
         <div class="section-block">
         <div class="title-block">
@@ -155,7 +160,7 @@
           </div>
         </div>
         <div id="app-banner" class="app-banner" role="status" hidden></div>
-        <section class="strip-card export-card" aria-label="Export">
+        <section id="export-card" class="strip-card export-card" aria-label="Export">
           <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg><span>Export</span></div>
           <div class="strip-buttons">
             <button id="export-button" type="button">Save data file…</button>
@@ -176,6 +181,16 @@
       </div>
 
       <section class="chart-card" aria-label="Seating chart">
+        <div id="empty-library-state" class="empty-library-state" hidden>
+          <div class="empty-library-box">
+            <h2>This library is empty</h2>
+            <div class="empty-library-actions">
+              <button id="empty-new-chart-button" type="button">New chart</button>
+              <button id="empty-import-button" type="button">Load data file…</button>
+              <button id="empty-import-url-button" type="button">Load bgreco URL…</button>
+            </div>
+          </div>
+        </div>
         <h2 id="printed-title" class="printed-title"></h2>
         <svg id="chart-svg" viewBox="0 0 1200 760" role="img" aria-labelledby="svg-title svg-description">
           <title id="svg-title">Orchestra seating chart</title>
@@ -225,6 +240,7 @@
         <div class="library-dialog-actions" id="library-chart-actions">
           <button id="new-chart-button" type="button">New</button>
           <button id="duplicate-chart-button" type="button">Duplicate</button>
+          <button id="copy-to-library-button" type="button">Copy to another library…</button>
           <button id="delete-chart-button" type="button">Delete…</button>
         </div>
         <div class="library-dialog-actions" id="shared-chart-actions" hidden>
@@ -512,17 +528,17 @@
     </div>
   </dialog>
 
-  <dialog id="make-copy-dialog" class="confirm-dialog panel-dialog" aria-labelledby="make-copy-title">
-    <button class="dialog-close" id="make-copy-close-button" type="button" aria-label="Close">×</button>
-    <h2 id="make-copy-title">Make your own copy</h2>
-    <p class="mode-instructions" id="make-copy-text"></p>
-    <div id="make-copy-destinations" class="make-copy-destinations" role="radiogroup" aria-label="Destination library"></div>
-    <p class="hint">The copy will not be connected to the shared chart. Unsaved changes are included.</p>
-    <p id="make-copy-error" class="inline-error" role="alert" hidden></p>
+  <dialog id="destination-dialog" class="confirm-dialog panel-dialog" aria-labelledby="destination-title">
+    <button class="dialog-close" id="destination-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="destination-title">Make your own copy</h2>
+    <p class="mode-instructions" id="destination-text"></p>
+    <div id="destination-list" class="destination-list" role="radiogroup" aria-label="Destination library"></div>
+    <p class="hint" id="destination-hint"></p>
+    <p id="destination-error" class="inline-error" role="alert" hidden></p>
     <div class="library-dialog-actions">
       <span class="library-dialog-spacer"></span>
-      <button id="make-copy-cancel-button" type="button">Cancel</button>
-      <button id="make-copy-confirm-button" type="button">Make copy</button>
+      <button id="destination-cancel-button" type="button">Cancel</button>
+      <button id="destination-confirm-button" type="button">Make copy</button>
     </div>
   </dialog>
 
