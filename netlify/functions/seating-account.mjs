@@ -1,14 +1,17 @@
-// Remembered library links for a signed-in Google user.
+// Remembered library and sharing links for a signed-in user.
 //
 // The magic link stays the underlying mechanism: this function
 // only stores, per Netlify Identity user, the library codes (and
-// names) that signing in should remember, so a new device finds
-// them after Google sign-in. That is deliberately server-trusted
-// remembering — the codes are stored as given, not encrypted to
-// a user-held key — while the library objects themselves stay
-// encrypted in seating-store, addressed by hash. Anyone with a
-// library link can still open it signed out, and signing out
-// never revokes a link.
+// names) and other people's sharing links that signing in should
+// remember, so a new device finds them after Google sign-in.
+// That is deliberately server-trusted remembering — the codes
+// and sharing keys are stored as given, not encrypted to a
+// user-held key — while the library and shared-chart objects
+// themselves stay encrypted in seating-store, addressed by hash.
+// Anyone with a link can still open it signed out, and signing
+// out never revokes a link. Removing a shared chart records a
+// tombstone here so another device does not resurrect it; it
+// never deletes or stops sharing the owner's chart.
 //
 // Identity itself is dashboard configuration (enable Identity,
 // add Google as an external provider, register branded Google
@@ -29,9 +32,12 @@ import { getStore } from '@netlify/blobs';
 import { categoryFor, json, rateLimited } from './lib/shared.mjs';
 
 const MAX_LIBRARIES = 100;
-const MAX_BODY = 64_000;
+const MAX_SHARED = 100;
+const MAX_BODY = 128_000;
 // A library code is 32 random bytes, base64url: 43 characters.
 const CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const SHARED_ID_PATTERN = /^[A-Za-z0-9]{10}$/;
+const SHARED_KEY_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
 async function sha256Hex(text) {
   const digest = new Uint8Array(
@@ -80,21 +86,74 @@ async function verifiedUser(request) {
   return { id: String(user.id), email: user.email || null };
 }
 
-function cleanLibraries(value) {
+function cleanTimestamp(value) {
+  return typeof value === 'string' && !Number.isNaN(Date.parse(value))
+    ? value : null;
+}
+
+// Libraries and shared charts are both remembered-link
+// lists: validate and de-duplicate them the same way, and
+// merge incoming entries by key the same way. Only the
+// entry shape and the shared tombstone rule differ.
+function cleanList(value, keyOf, normalize) {
   if (!Array.isArray(value)) return null;
-  const libraries = [];
+  const list = [];
   const seen = new Set();
   for (const entry of value) {
-    if (!entry || !CODE_PATTERN.test(entry.code || '')) return null;
-    if (seen.has(entry.code)) continue;
-    seen.add(entry.code);
-    libraries.push({
+    const normalized = entry && normalize(entry);
+    if (!normalized) return null;
+    const key = keyOf(normalized);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(normalized);
+  }
+  return list;
+}
+function mergeByKey(existing, incoming, keyOf, wins) {
+  const byKey = new Map(existing.map((entry) => [keyOf(entry), entry]));
+  for (const entry of incoming) {
+    const current = byKey.get(keyOf(entry));
+    if (!current || wins(entry, current)) byKey.set(keyOf(entry), entry);
+  }
+  return [...byKey.values()];
+}
+function cleanLibraries(value) {
+  return cleanList(value, (entry) => entry.code, (entry) =>
+    CODE_PATTERN.test(entry.code || '') ? {
       code: entry.code,
       name: String(entry.name || 'My charts').slice(0, 200),
       updatedAt: new Date().toISOString()
-    });
-  }
-  return libraries;
+    } : null);
+}
+function normalizeShared(entry, fallbackTime) {
+  if (!SHARED_ID_PATTERN.test(entry.id || '')
+    || !SHARED_KEY_PATTERN.test(entry.key || '')) return null;
+  const removedAt = cleanTimestamp(entry.removedAt);
+  return {
+    id: entry.id,
+    key: entry.key,
+    title: String(entry.title || 'Untitled chart').slice(0, 200),
+    updatedAt: cleanTimestamp(entry.updatedAt) || fallbackTime,
+    ...(removedAt ? { removedAt } : {})
+  };
+}
+function cleanShared(value) {
+  return cleanList(value, (entry) => entry.id, (entry) =>
+    normalizeShared(entry, new Date().toISOString()));
+}
+function storedShared(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) => entry
+      && normalizeShared(entry, new Date(0).toISOString()))
+    .filter(Boolean);
+}
+
+// The later of an entry's update/removal is its state time:
+// a removal tombstone beats an older live copy from another
+// device, and re-adding after removal beats the tombstone.
+function sharedStateTime(entry) {
+  return [entry.updatedAt, entry.removedAt].filter(Boolean).sort().pop() || '';
 }
 
 export default async (request, context) => {
@@ -118,9 +177,10 @@ export default async (request, context) => {
   let libraries = existing && Array.isArray(existing.libraries)
     ? existing.libraries.filter((entry) => entry && CODE_PATTERN.test(entry.code || ''))
     : [];
+  let shared = storedShared(existing && existing.shared);
 
   if (request.method === 'GET') {
-    return json({ user, libraries });
+    return json({ user, libraries, shared });
   }
 
   const text = await request.text();
@@ -132,13 +192,22 @@ export default async (request, context) => {
     // Merge, never replace: two devices signing in must not
     // clobber each other's remembered libraries. An entry for a
     // known code updates its name (a rename on one device).
-    const incoming = cleanLibraries(body && body.libraries);
+    const incoming = body && body.libraries === undefined
+      ? [] : cleanLibraries(body && body.libraries);
     if (!incoming) return json({ error: 'bad libraries' }, 400);
-    const byCode = new Map(libraries.map((entry) => [entry.code, entry]));
-    for (const entry of incoming) byCode.set(entry.code, entry);
-    libraries = [...byCode.values()];
+    libraries = mergeByKey(
+      libraries, incoming, (entry) => entry.code, () => true);
     if (libraries.length > MAX_LIBRARIES) {
       return json({ error: 'too many libraries' }, 413);
+    }
+    const incomingShared = body && body.shared === undefined
+      ? [] : cleanShared(body && body.shared);
+    if (!incomingShared) return json({ error: 'bad shared' }, 400);
+    shared = mergeByKey(shared, incomingShared, (entry) => entry.id,
+      (entry, current) =>
+        sharedStateTime(entry) >= sharedStateTime(current));
+    if (shared.length > MAX_SHARED) {
+      return json({ error: 'too many shared charts' }, 413);
     }
   } else if (body && body.account === true) {
     // Delete the account: the remembering blob first, then the
@@ -163,25 +232,39 @@ export default async (request, context) => {
         deletedAccount: false
       }, 503);
     }
-    return json({ user, libraries: [], deletedAccount: true });
+    return json({ user, libraries: [], shared: [], deletedAccount: true });
   } else {
-    const codes = body && Array.isArray(body.codes) ? body.codes : null;
+    const codes = body && body.codes === undefined ? []
+      : body && Array.isArray(body.codes) ? body.codes : null;
     if (!codes || codes.some((code) => !CODE_PATTERN.test(code || ''))) {
       return json({ error: 'bad codes' }, 400);
     }
+    const sharedIds = body && body.sharedIds === undefined ? []
+      : body && Array.isArray(body.sharedIds) ? body.sharedIds : null;
+    if (!sharedIds
+      || sharedIds.some((id) => !SHARED_ID_PATTERN.test(id || ''))) {
+      return json({ error: 'bad shared ids' }, 400);
+    }
     const remove = new Set(codes);
     libraries = libraries.filter((entry) => !remove.has(entry.code));
+    if (sharedIds.length) {
+      const removeShared = new Set(sharedIds);
+      const now = new Date().toISOString();
+      shared = shared.map((entry) => removeShared.has(entry.id)
+        ? { ...entry, removedAt: now } : entry);
+    }
   }
 
   // Verify the write landed, like seating-store: the client
   // tells the user Google remembers these links on a 200.
-  const value = { version: 1, updatedAt: new Date().toISOString(), libraries };
+  const value = { version: 1, updatedAt: new Date().toISOString(), libraries, shared };
   const result = await store.setJSON(key, value);
   if (!(result && typeof result.modified === 'boolean' ? result.modified
     : await store.get(key, { type: 'json' }).then(
       (stored) => Boolean(stored
-        && JSON.stringify(stored.libraries) === JSON.stringify(value.libraries))))) {
+        && JSON.stringify(stored.libraries) === JSON.stringify(value.libraries)
+        && JSON.stringify(storedShared(stored.shared)) === JSON.stringify(value.shared))))) {
     return json({ error: 'could not store' }, 503);
   }
-  return json({ user, libraries });
+  return json({ user, libraries, shared });
 };

@@ -154,14 +154,13 @@ textarea { resize: vertical; line-height: 1.45; }
 /* Save data file… is the longer label, so it gets the wider
    column; neither label needs to wrap as the card shrinks. */
 .export-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
-/* Pin columns so hiding Save link… (collaborator mode) does
-   not flip Download PDF and Print… into each other's tracks. */
+/* Pin the Export buttons to their columns so the two rows
+   keep their labels in the same tracks at every width. */
 #export-button, #download-pdf-button { grid-column: 1; }
 #save-link-button, #print-button { grid-column: 2; }
 /* Create library… is barely longer than Open library…, so
    near-equal tracks keep their end insets alike. */
 .sync-card .strip-buttons { flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); }
-#make-copy-button,
 #chart-library-button, #get-collab-link-button { grid-column: 1 / -1; }
 .google-icon { width: 14px; height: 14px; flex: none; }
 .google-button {
@@ -243,14 +242,17 @@ textarea { resize: vertical; line-height: 1.45; }
 .library-dropdown-arrow { flex: none; }
 .library-dropdown-arrow { display: inline-block; transform: scaleX(1.7); }
 /* Sharing active: people icon and the banner's pale yellow, so
-   the button itself carries the state. */
+   the button itself carries the state. Copy sharing link on a
+   shared chart keeps the people icon but stays plain. */
 #get-collab-link-button .people-icon { display: none; }
 #get-collab-link-button.shared-active {
   border-color: #d8b400; background: #fff8d6;
 }
 #get-collab-link-button.shared-active:hover:not(:disabled) { background: #ffefb0; }
-#get-collab-link-button.shared-active .share-icon { display: none; }
-#get-collab-link-button.shared-active .people-icon { display: block; }
+#get-collab-link-button.shared-active .share-icon,
+#get-collab-link-button.people-active .share-icon { display: none; }
+#get-collab-link-button.shared-active .people-icon,
+#get-collab-link-button.people-active .people-icon { display: block; }
 @media (max-width: 1280px) {
   /* No room for the banner between slot and cards; it takes
      its own row under the strip instead of squeezing them. */
@@ -638,3 +640,49 @@ button[hidden] { display: none !important; }
   .library-panels { grid-template-columns: minmax(0, 1fr); }
   .library-dialog .chart-library { max-height: 220px; }
 }
+
+/* Shared with me is a collection of other people's sharing
+   links, not a library: in the switcher it sits literally
+   outside and below the closed real-libraries box, in its
+   own pale area with a single border. */
+.shared-library-area {
+  border: 1px solid #767676; background: #fff8d6; padding: 0;
+}
+.shared-library-area[hidden] { display: none; }
+.shared-library-file { background: transparent; }
+.shared-library-file:hover:not(:disabled) { background: #ffefb0; }
+.shared-library-file.selected { background: #fff0a6; }
+.shared-library-file.selected:hover:not(:disabled) { background: #ffe98a; }
+.shared-library-file .chart-file-icon {
+  border-color: #d8b400; background: #fff8d6;
+}
+.shared-library-file .chart-file-icon svg { width: 16px; height: 16px; }
+.chart-file-meta .shared-dead { color: #c00000; font-weight: 700; }
+.library-dialog-actions[hidden] { display: none; }
+.make-copy-destinations { display: grid; gap: 6px; margin: 10px 0; }
+.make-copy-destinations label {
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.make-copy-destinations input { width: 13px; height: 13px; margin: 0; accent-color: #0075ff; }
+/* A shared chart keeps the Sync card, so the banner takes a
+   full-width row under the strip instead of squeezing into
+   the whitespace between the slot and the cards. */
+.top-strip.collab-strip {
+  grid-template-columns: minmax(160px, 232px) minmax(0, 1fr) minmax(0, 272px) minmax(0, 312px);
+}
+.top-strip.collab-strip .app-banner {
+  grid-column: 1 / -1; grid-row: 2; max-width: none; margin: 0;
+}
+@media (max-width: 700px) {
+  .top-strip.collab-strip { grid-template-columns: minmax(0, 354px) minmax(0, 312px); }
+  .top-strip.collab-strip .app-banner { grid-column: 1 / -1; grid-row: 3; }
+}
+@media (max-width: 560px) {
+  .top-strip.collab-strip { grid-template-columns: minmax(0, 1fr); }
+  .top-strip.collab-strip .app-banner { grid-column: 1; grid-row: auto; }
+}
+#library-people-icon {
+  position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 14px;
+}
+#library-people-icon[hidden] { display: none; }
