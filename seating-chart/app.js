@@ -390,13 +390,18 @@
   function blankRows() { return rowsFromCounts([0, 0, 0, 0]); }
   function defaultRows() { return rowsFromCounts([8, 12, 16, 20, 12]); }
 
-  function createChart(title) {
+  // The template chart a fresh guest visitor lands on.
+  // New charts inside a library are untitled and empty
+  // instead: eight rows of zero, none straight.
+  function createChart(title, { untitled = false } = {}) {
     const chart = {
       id: makeId('chart'),
       title,
       notes: '',
-      rows: defaultRows(),
-      straightRows: 1,
+      rows: untitled
+        ? rowsFromCounts([0, 0, 0, 0, 0, 0, 0, 0])
+        : defaultRows(),
+      straightRows: untitled ? 0 : 1,
       showNumbers: true,
       restartNumbers: false,
       rowLetters: false,
@@ -417,6 +422,31 @@
   function defaultState() {
     const chart = createChart('New Band/Orchestra Chart');
     return { activeChartId: chart.id, charts: [chart] };
+  }
+
+  // Total chairs across rows, hidden included: the zero
+  // that gates export/share creation and the chairs hint.
+  // Visible count is a different number (all-hidden reads
+  // 0 in the switcher but still exports).
+  function totalChairCount(chart) {
+    return chart ? chart.rows.reduce(
+      (sum, row) => sum + (row.count || 0), 0) : 0;
+  }
+  // Rows shown in switcher meta: the span from the first
+  // row with chairs to the last, inclusive, so empty rows
+  // between content count and empty scaffold rows do not.
+  // Parked labels on a zero row do not extend the span.
+  function contentRowSpan(chart) {
+    if (!chart) return 0;
+    let first = -1;
+    let last = -1;
+    chart.rows.forEach((row, index) => {
+      if (row.count > 0) {
+        if (first < 0) first = index;
+        last = index;
+      }
+    });
+    return first < 0 ? 0 : last - first + 1;
   }
 
   function validColor(value, fallback) {
@@ -1178,6 +1208,7 @@
     elements.importButton.disabled = false;
     elements.importBgrecoUrlButton.disabled = false;
     const empty = !activeChart();
+    const zeroChairs = !empty && totalChairCount(activeChart()) === 0;
     elements.controlsSlot.classList.toggle('guest-slot', appMode === 'guest');
     elements.controlsSlot.classList.toggle('empty-slot', empty);
     elements.topStrip.classList.toggle('collab-strip', appMode === 'collab');
@@ -1191,11 +1222,18 @@
     // access stay visible but disabled.
     elements.saveButton.hidden = appMode === 'guest' || empty;
     elements.discardButton.hidden = appMode === 'guest' || empty;
+    // Nothing to export from a zero-chair chart (or an
+    // empty library): the whole Export card disables.
+    // Import, Save, and Revert stay live at zero.
     for (const button of [elements.exportButton,
       elements.saveLinkButton, elements.downloadPdfButton,
       elements.printButton]) {
-      button.disabled = empty;
+      button.disabled = empty || zeroChairs;
     }
+    // The guest keep/stay dialogs' data-file route is an
+    // export too; Create/Open library stay available.
+    elements.guestSaveFileButton.disabled = zeroChairs;
+    elements.stayFileButton.disabled = zeroChairs;
     elements.syncCard.hidden = false;
     elements.loadLibraryButton.hidden = !(appMode === 'guest'
       || (appMode === 'collab' && !libraries.size));
@@ -1260,10 +1298,14 @@
       elements.getCollabLinkButton.setAttribute('aria-label',
         'Copy sharing link. Everyone with the link can edit.');
     } else {
-      elements.getCollabLinkButton.disabled =
-        appMode !== 'library' || dead || empty;
       const shared = appMode === 'library' && !dead
         && library.entries.get(state.activeChartId)?.collab;
+      // No new sharing link at zero chairs, but an existing
+      // one stays manageable: Shared access… (link, stop
+      // sharing) is always functional once a link exists.
+      elements.getCollabLinkButton.disabled =
+        appMode !== 'library' || dead || empty
+        || (zeroChairs && !shared);
       elements.getCollabLinkLabel.textContent = shared
         ? 'Shared access…' : 'Share access…';
       elements.getCollabLinkButton.classList.remove('people-active');
@@ -1661,7 +1703,7 @@
       return row;
     };
     const chartMeta = (chart) => chart
-      ? `${chart.rows.length} rows · ${Core.visibleChairCount(chart)} chairs`
+      ? `${contentRowSpan(chart)} rows · ${Core.visibleChairCount(chart)} chairs`
       : '';
     let chartItems;
     if (browsingShared) {
@@ -1816,6 +1858,7 @@
     if (document.activeElement !== elements.chartNotes) elements.chartNotes.value = chart.notes;
     elements.printedNotes.textContent = chart.notes;
     elements.notesCard.classList.toggle('notes-empty', chart.notes.trim() === '');
+    elements.chairsHint.hidden = totalChairCount(chart) === 0;
 
     const focusedRowInput = document.activeElement &&
       document.activeElement.classList &&
@@ -1945,13 +1988,17 @@
       { x: layout.podium.x - 60, y: layout.podium.y - 40 },
       { x: layout.podium.x + 60, y: layout.podium.y + 40 }
     );
-    let { minX, maxX, minY, maxY } = boundsViewBox(points, paddingX, paddingY, 0, 0);
-    if (!seats.length) {
-      minX = 150;
-      maxX = 1050;
-      minY = 150;
-      maxY = 720;
+    if (chart.showStands) {
+      points.push({
+        x: layout.podium.x,
+        y: layout.podium.y + (chart.flip ? 54 : -54)
+      });
     }
+    // Bounds always come from the rendered points, zero
+    // chairs included: the podium corners (and stand
+    // target) frame the empty chart, flipped or not.
+    const { minX, maxX, minY, maxY } =
+      boundsViewBox(points, paddingX, paddingY, 0, 0);
 
     // Neither dimension is capped at the nominal viewBox size:
     // with many rows (or very dense arc rows) the chart extends
@@ -3076,11 +3123,13 @@
     return choice === 'include'
       ? clone(source.chart) : clone(JSON.parse(baseline));
   }
-  function newChartTitle(titles) {
-    if (!titles.length) return 'New Band/Orchestra Chart';
-    let suffix = titles.length + 1;
-    while (titles.includes(`New Band/Orchestra Chart ${suffix}`)) suffix += 1;
-    return `New Band/Orchestra Chart ${suffix}`;
+  // Lowest free untitled name in the destination library,
+  // so switcher rows stay distinguishable before renaming.
+  function untitledChartTitle(titles) {
+    if (!titles.includes('Untitled Chart')) return 'Untitled Chart';
+    let suffix = 2;
+    while (titles.includes(`Untitled Chart ${suffix}`)) suffix += 1;
+    return `Untitled Chart ${suffix}`;
   }
   // New/Duplicate act on the browsed library. In a
   // non-active library they edit its record without
@@ -3103,7 +3152,8 @@
     const record = browsedRecord();
     if (!record) return;
     const titles = browsedCharts(record).map((entry) => entry.chart.title);
-    const chart = createChart(newChartTitle(titles));
+    const chart = createChart(untitledChartTitle(titles),
+      { untitled: true });
     await addChartToBrowsed(chart, { message: 'New chart created.' });
     openBrowsedChart(chart.id);
     elements.chartTitle.focus();
@@ -3114,7 +3164,9 @@
     syncActiveRecord();
     const record = libraries.get(library.code);
     if (!record) return;
-    const chart = createChart('New Band/Orchestra Chart');
+    const titles = browsedCharts(record).map((entry) => entry.chart.title);
+    const chart = createChart(untitledChartTitle(titles),
+      { untitled: true });
     browsedLibraryCode = record.code;
     browsedChartId = chart.id;
     await landChartInLibrary(record, chart, {
@@ -3550,7 +3602,7 @@
   }
 
   function printChart() {
-    if (!activeChart()) return;
+    if (!activeChart() || totalChairCount(activeChart()) === 0) return;
     if (mode === 'labels') {
       showToast('Finish or cancel label editing before printing.');
       return;
@@ -3830,7 +3882,7 @@
     return doc.output('blob');
   }
   async function downloadPdf() {
-    if (!activeChart()) return;
+    if (!activeChart() || totalChairCount(activeChart()) === 0) return;
     if (mode === 'labels') {
       showToast('Finish or cancel label editing before downloading a PDF.');
       return;
@@ -3870,7 +3922,7 @@
 
   elements.exportButton.addEventListener('click', () => {
     const chart = activeChart();
-    if (!chart) return;
+    if (!chart || totalChairCount(chart) === 0) return;
     showFileDialog({
       title: 'Save data file',
       text: exportDialogText(),
@@ -4144,7 +4196,7 @@
   // saved version, so the snapshot carries the chart as it stands.
   async function openSnapshotDialog() {
     const chart = activeChart();
-    if (!chart) return;
+    if (!chart || totalChairCount(chart) === 0) return;
     let source = chart;
     if (appMode !== 'guest' && chartDirty(chart) && savedCharts.has(chart.id)) {
       const saveFirst = await confirmAction(
@@ -7874,22 +7926,30 @@
   // Creating a library: a pending copy/import chart is its
   // sole chart, saved in the initial creation payload, with
   // no seeded default beside it. Creating from a guest
-  // session (or a dead library) carries the current charts
-  // in saved, as before. Creating another from a healthy
-  // library, or from a shared chart with no pending copy,
-  // starts truly empty and leaves everything else untouched.
-  // Auto-creating "My Library" on sign-in is truly empty
-  // too, except that a non-pristine guest chart carries in
-  // unsaved (the guest merge rule); a pristine guest chart
-  // is skipped, leaving the library empty.
+  // session creates the library empty on the server and
+  // keeps the guest chart, pristine or edited, loaded as
+  // an unsaved chart in it; explicit Save commits it, and
+  // Revert removes it into the empty library. Creating
+  // from a dead library is a rescue: its charts, which
+  // already existed on a server, carry in saved. Creating
+  // another from a healthy library, or from a shared
+  // chart with no pending copy, starts truly empty and
+  // leaves everything else untouched. Auto-creating
+  // "My Library" on sign-in is truly empty too, except
+  // that a non-pristine guest chart carries in unsaved
+  // (the guest merge rule); a pristine guest chart is
+  // skipped, leaving the library empty.
   async function createLibrary(name,
     { pendingChart = null, autoCreate = false } = {}) {
     const pendingCollab = capturePendingShared();
     syncActiveRecord();
     syncActiveSharedEntry();
     const code = randomCode();
-    const carry = !pendingChart && !autoCreate
-      && (appMode === 'guest' || (library && library.dead));
+    const guestCarry = !pendingChart && !autoCreate
+      && appMode === 'guest' && state.charts.length > 0;
+    const deadCarry = !pendingChart && !autoCreate
+      && appMode === 'library' && library && library.dead;
+    const carry = guestCarry || deadCarry;
     const autoCarry = autoCreate && appMode === 'guest'
       && state.charts[0] && !isPristineDefault(state.charts[0]);
     const charts = pendingChart
@@ -7906,11 +7966,13 @@
       baseUpdatedAt: null, modifiedAt: nowIso(),
       entries: new Map(), dead: false, deadReason: null, offline: false
     };
-    // The auto-carried guest chart is the one unsaved
-    // landing: the server library is created empty and the
-    // chart reads unsaved until Save. Everything else
-    // created here is saved in the initial payload.
-    savedCharts = autoCarry ? new Map() : savedMap(charts);
+    // A carried guest chart lands unsaved, auto-created or
+    // explicit: the server library is created empty and
+    // the chart reads unsaved until Save. A pending
+    // copy/import and a dead library's rescued charts are
+    // saved in the initial payload.
+    savedCharts = autoCarry || guestCarry
+      ? new Map() : savedMap(charts);
     for (const chart of charts) {
       library.entries.set(chart.id, {
         collab: null, collabUpdatedAt: null, modifiedAt: nowIso()
@@ -7927,7 +7989,7 @@
     if (!carry && !autoCarry) clearHistory();
     try {
       await putLibrary({
-        includeActive: charts.length > 0 && !autoCarry,
+        includeActive: charts.length > 0 && !autoCarry && !guestCarry,
         force: true
       });
     } catch (error) {
@@ -7997,6 +8059,10 @@
   async function createCollabLink() {
     const chart = activeChart();
     if (!chart || !library) return null;
+    // No new sharing link for a zero-chair chart; managing
+    // an existing one goes through the dialog, not here.
+    if (totalChairCount(chart) === 0
+      && !library.entries.get(chart.id)?.collab) return null;
     if (library.dead) {
       showToast('This library link no longer works. Open your new library first.');
       return null;
@@ -8970,8 +9036,8 @@
               ? 'You’re signed in, so it will be remembered with your Google account. The new library will start empty; your current library and its charts stay as they are. You’ll also get its private magic link to copy, bookmark, or share.'
               : `Create a new online library. It will start empty; your current library and its charts stay as they are. ${magicLinkNote}`)
             : signedIn
-              ? 'You’re signed in, so it will be remembered with your Google account. You’ll also get its private magic link to copy, bookmark, or share.'
-              : `Create a new online library for this chart. ${magicLinkNote}`;
+              ? 'You’re signed in, so it will be remembered with your Google account. The chart on screen will stay open unsaved; Save it to keep it in the new library. You’ll also get its private magic link to copy, bookmark, or share.'
+              : `Create a new online library. The chart on screen will stay open unsaved; Save it to keep it in the new library. ${magicLinkNote}`;
     elements.libraryCreateGoogleButton.querySelector('span').textContent =
       signedIn ? 'Create library' : 'Create and remember with Google';
     // Signed in, there is no choice to offer: creating
@@ -9132,7 +9198,17 @@
   });
   elements.libraryBookmarkDoneButton.addEventListener('click', () => {
     closeDialog(elements.bookmarkDialog);
-    showToast('Your library is open. Save whenever you edit a chart.');
+    // The toast names the state creation actually landed
+    // in: a guest chart carried in unsaved needs its Save,
+    // an empty library has nothing to save yet, and a
+    // saved landing gets the generic line.
+    const chart = activeChart();
+    showToast(appMode === 'library' && library && !chart
+      ? `Created “${library.name}.” It is empty — New chart starts one.`
+      : appMode === 'library' && library && chart
+          && chartDirty(chart) && !savedCharts.has(chart.id)
+        ? `Created “${library.name}.” Save the chart to keep it there.`
+        : 'Your library is open. Save whenever you edit a chart.');
     if (queuedSharedPopup) {
       const queued = queuedSharedPopup;
       queuedSharedPopup = null;
