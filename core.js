@@ -398,7 +398,6 @@
           rotation: Number(rotation.toFixed(2)),
           standX: Number(standX.toFixed(2)),
           standY: Number(standY.toFixed(2)),
-          straight,
           theta: Number(theta.toFixed(5))
         });
       }
@@ -407,7 +406,6 @@
     });
 
     return {
-      viewBox: VIEWBOX,
       podium: flip
         ? { x: VIEWBOX.width - podium.x, y: VIEWBOX.height - podium.y }
         : podium,
@@ -447,7 +445,7 @@
         const key = slotKey(rowIndex, columnIndex);
         const slot = getSlot(chart, rowIndex, columnIndex);
         if (slot.hidden) {
-          assignments.set(key, { hidden: true, label: '', number: '', visibleIndex: -1 });
+          assignments.set(key, { hidden: true, label: '', number: '' });
           continue;
         }
 
@@ -455,8 +453,7 @@
         assignments.set(key, {
           hidden: false,
           label: labels.length ? String(labels[visibleIndex] ?? '') : '',
-          number: '',
-          visibleIndex
+          number: ''
         });
         visibleIndex += 1;
       }
@@ -514,7 +511,7 @@
       ? chart.sharedStands
       : {};
 
-    layout.rows.forEach(({ seats }) => {
+    layout.rows.forEach(({ seats, straight }) => {
       seats.forEach((seat, index) => {
         // Stands are independent of chair visibility: a hidden chair can
         // still carry an individual or shared stand.
@@ -528,7 +525,6 @@
           y: seat.standY,
           rotation: seat.rotation,
           enabled: Boolean(slot.stand),
-          shared: false,
           label: `Individual music stand in front of row ${seat.rowIndex + 1}, chair ${seat.columnIndex + 1}`
         });
 
@@ -539,7 +535,7 @@
         let x = (seat.standX + nextSeat.standX) / 2;
         let y = (seat.standY + nextSeat.standY) / 2;
 
-        if (!seat.straight) {
+        if (!straight) {
           // Put the shared target on the same arc as the individual stand
           // targets. The chord midpoint would sit slightly inside that arc.
           const midpointDistance = Math.hypot(x - layout.podium.x, y - layout.podium.y) || 1;
@@ -562,7 +558,6 @@
           y: Number(y.toFixed(2)),
           rotation: Number(((seat.rotation + nextSeat.rotation) / 2).toFixed(2)),
           enabled: sharedStands[key] === true,
-          shared: true,
           label: `Shared stand-partner stand between row ${seat.rowIndex + 1}, chairs ${seat.columnIndex + 1} and ${nextSeat.columnIndex + 1}`
         });
       });
@@ -578,6 +573,13 @@
   // bgreco scales seat/label size down past seven rows.
   function rowScale(rowCount) {
     return Math.min(1, 7 / Math.max(1, rowCount));
+  }
+  // Bgreco label sizes are factors of a base that depends on
+  // letter rows: 14 with them, 16 without. The caller passes
+  // its own letter-rows predicate (see parseBgrecoText for why
+  // import passes the raw flag rather than the resolved mode).
+  function bgrecoLabelBaseSize(letterRows) {
+    return letterRows ? 14 : 16;
   }
 
   function normalizeHexColor(value, fallback) {
@@ -626,15 +628,17 @@
   }
 
 
+  const BGRECO_BEGIN_MARKER = '-- BEGIN CHART DATA --';
+  const BGRECO_END_MARKER = '-- END CHART DATA --';
+  const BGRECO_DATA_VERSION = 6;
+
   function parseBgrecoText(text) {
     const source = normalizeNewlines(text ?? '').trim();
-    const beginMarker = '-- BEGIN CHART DATA --';
-    const endMarker = '-- END CHART DATA --';
     let jsonText = source;
-    const begin = source.indexOf(beginMarker);
-    const end = source.indexOf(endMarker);
+    const begin = source.indexOf(BGRECO_BEGIN_MARKER);
+    const end = source.indexOf(BGRECO_END_MARKER);
     if (begin !== -1 && end !== -1 && end > begin) {
-      jsonText = source.slice(begin + beginMarker.length, end).trim();
+      jsonText = source.slice(begin + BGRECO_BEGIN_MARKER.length, end).trim();
     }
 
     let data;
@@ -653,6 +657,11 @@
       Boolean(data.restartNumbering), Boolean(data.letterRows));
     const labelsByRow = Array.isArray(data.labels) ? data.labels : [];
     const fontSizes = Array.isArray(data.customRowFontSizes) ? data.customRowFontSizes : [];
+    // Bgreco keys the label-size base on the raw letterRows
+    // flag, even when restartNumbering is off and the flag
+    // is dormant for numbering; keep that boundary quirk so
+    // imported label sizes do not shift.
+    const baseFontSize = bgrecoLabelBaseSize(data.letterRows);
     const rows = rowCounts.map((count, rowIndex) => {
       const rawLabels = labelsByRow[rowIndex];
       let labels = [];
@@ -668,11 +677,6 @@
         if (labels.length === 0) labels = [''];
       }
       const factor = Number(fontSizes[rowIndex]);
-      // Bgreco keys the label-size base on the raw letterRows
-      // flag, even when restartNumbering is off and the flag
-      // is dormant for numbering; keep that boundary quirk so
-      // imported label sizes do not shift.
-      const baseFontSize = data.letterRows ? 14 : 16;
       return {
         count,
         labels,
@@ -700,12 +704,12 @@
         const chair = chairs[columnIndex] && typeof chairs[columnIndex] === 'object'
           ? chairs[columnIndex]
           : {};
-        const chairColor = normalizeHexColor(chair.color, '#000000');
+        const chairColor = normalizeHexColor(chair.color, DEFAULT_SLOT.color);
         const individualStand = stands[columnIndex * 2];
         slots[slotKey(rowIndex, columnIndex)] = {
           hidden: chair.enabled === false,
           color: chairColor,
-          fillColor: normalizeHexColor(chair.fillColor, '#ffffff'),
+          fillColor: normalizeHexColor(chair.fillColor, DEFAULT_SLOT.fillColor),
           stand: !individualStand || individualStand.enabled !== false
         };
         const sharedStand = stands[columnIndex * 2 + 1];
@@ -743,19 +747,20 @@
 
   function chartToBgrecoData(chart) {
     const rows = chart.rows.slice(0, LIMITS.maxRows);
+    const numbering = resolveNumbering(chart);
     let hasChairData = false;
     const chairs = rows.map((row, rowIndex) => {
       const count = chairsInRow(row);
       return Array.from({ length: count }, (_, columnIndex) => {
         const slot = getSlot(chart, rowIndex, columnIndex);
-        const chairColor = normalizeHexColor(slot.color, '#000000');
-        const fill = normalizeHexColor(slot.fillColor, '#ffffff');
-        const color = chairColor !== '#000000' ? chairColor : false;
-        if (slot.hidden || color || fill !== '#ffffff') hasChairData = true;
+        const chairColor = normalizeHexColor(slot.color, DEFAULT_SLOT.color);
+        const fill = normalizeHexColor(slot.fillColor, DEFAULT_SLOT.fillColor);
+        const color = chairColor !== DEFAULT_SLOT.color ? chairColor : false;
+        if (slot.hidden || color || fill !== DEFAULT_SLOT.fillColor) hasChairData = true;
         return {
           enabled: !slot.hidden,
           color,
-          fillColor: fill === '#ffffff' ? false : fill
+          fillColor: fill === DEFAULT_SLOT.fillColor ? false : fill
         };
       });
     });
@@ -777,7 +782,7 @@
     });
 
     return {
-      version: 6,
+      version: BGRECO_DATA_VERSION,
       colorChairs: defaultedBoolean(chart.colorChairs,
         CHART_DEFAULTS.colorChairs),
       colorLabels: defaultedBoolean(chart.colorLabels,
@@ -787,7 +792,7 @@
           / (100 * rowScale(rows.length)),
         LIMITS.minSeatSize / 100, LIMITS.maxSeatSize / 100, 1),
       flip: defaultedBoolean(chart.flip, CHART_DEFAULTS.flip),
-      ...numberingFlags(resolveNumbering(chart)),
+      ...numberingFlags(numbering),
       showStands: defaultedBoolean(chart.showStands,
         CHART_DEFAULTS.showStands),
       straightRows: clampInteger(chart.straightRows, 0, rows.length, 0),
@@ -815,7 +820,7 @@
           ? Number((clamp(Number(row.labelSize) || LIMITS.defaultLabelSize,
               LIMITS.minLabelSize, LIMITS.maxLabelSize,
               LIMITS.defaultLabelSize)
-            / ((resolveNumbering(chart) === NUMBERING.letters ? 14 : 16)
+            / (bgrecoLabelBaseSize(numbering === NUMBERING.letters)
               * rowScale(rows.length))).toFixed(4))
           : null
       ))
@@ -827,9 +832,9 @@
       'To load this chart, visit https://isaacweiss.netlify.app/seating-chart/ and click the "Load data file…" button at the top of the page.',
       '',
       '-- Do not modify below this line --',
-      '-- BEGIN CHART DATA --',
+      BGRECO_BEGIN_MARKER,
       JSON.stringify(chartToBgrecoData(chart)),
-      '-- END CHART DATA --',
+      BGRECO_END_MARKER,
       ''
     ].join('\n');
   }
@@ -842,7 +847,6 @@
     CHART_DEFAULTS,
     numberingFromFlags,
     resolveNumbering,
-    numberingFlags,
     defaultedBoolean,
     LINK_FORMAT,
     LINK_PATTERNS,

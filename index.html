@@ -8,6 +8,12 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- Icon symbols, referenced by <use> wherever the
+       Google or people icon appears. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="google-icon-symbol" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></symbol>
+    <symbol id="people-icon-symbol" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  </svg>
   <div id="startup-loading" class="startup-loading" role="status"><p>Loading chart…</p></div>
   <div class="app-shell">
     <aside class="sidebar" aria-label="Seating chart controls">
@@ -172,10 +178,10 @@
         <section id="sync-card" class="strip-card sync-card" aria-label="Sync with server">
           <div class="strip-rail" aria-hidden="true"><svg class="strip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg><span>Sync</span></div>
           <div class="strip-buttons">
-            <button id="chart-library-button" class="library-button" type="button" hidden aria-haspopup="dialog"><svg class="book-icon" viewBox="4 1 16 22" width="13.1" height="18" fill="none" stroke="currentColor" stroke-width="1.43" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12.5 3 12.5 7.375"/><polyline points="6 9 15.5 4.7 15.5 6.625"/><polygon points="6 9 18 6 18 18 6 21"/></svg><svg id="library-google-icon" class="google-icon library-google-icon" hidden viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><svg id="library-people-icon" class="strip-icon people-icon" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="library-name-label">My library</span> <span class="library-dropdown-arrow" aria-hidden="true">▾</span> <span id="library-unsaved-note" class="unsaved" hidden aria-hidden="true">(unsaved)</span></button>
-            <button id="load-library-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><span>Open library…</span></button>
+            <button id="chart-library-button" class="library-button" type="button" hidden aria-haspopup="dialog"><svg class="book-icon" viewBox="4 1 16 22" width="13.1" height="18" fill="none" stroke="currentColor" stroke-width="1.43" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12.5 3 12.5 7.375"/><polyline points="6 9 15.5 4.7 15.5 6.625"/><polygon points="6 9 18 6 18 18 6 21"/></svg><svg id="library-google-icon" class="google-icon library-google-icon" hidden viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><svg id="library-people-icon" class="strip-icon people-icon" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#people-icon-symbol"/></svg><span id="library-name-label">My library</span> <span class="library-dropdown-arrow" aria-hidden="true">▾</span> <span id="library-unsaved-note" class="unsaved" hidden aria-hidden="true">(unsaved)</span></button>
+            <button id="load-library-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Open library…</span></button>
             <button id="save-library-button" type="button">Create library…</button>
-            <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><svg class="strip-icon people-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span id="get-collab-link-label">Share access…</span></button>
+            <button id="get-collab-link-button" type="button" disabled><svg class="strip-icon share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></svg><svg class="strip-icon people-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#people-icon-symbol"/></svg><span id="get-collab-link-label">Share access…</span></button>
           </div>
         </section>
       </div>
@@ -214,17 +220,17 @@
     <div class="library-dialog-header">
       <div class="library-dialog-title-row">
         <h2 id="library-dialog-title">Libraries</h2>
-        <span id="saved-with-google-badge" class="saved-with-google-badge" hidden><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><span>Saved with Google</span></span>
+        <span id="saved-with-google-badge" class="saved-with-google-badge" hidden><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Saved with Google</span></span>
       </div>
       <span class="library-dialog-header-actions">
-        <button id="library-sign-in-button" class="google-button" type="button" hidden><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><span>Sign in…</span></button>
+        <button id="library-sign-in-button" class="google-button" type="button" hidden><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Sign in…</span></button>
         <button id="library-sign-out-button" type="button" hidden>Sign out…</button>
         <button id="library-close-button" class="dialog-close" type="button" aria-label="Close libraries">×</button>
       </span>
     </div>
     <div class="library-panels">
       <section class="library-panel" aria-label="Libraries">
-        <div id="library-list" class="chart-library library-list" role="listbox" aria-label="Libraries"></div>
+        <div id="library-list" class="chart-library" role="listbox" aria-label="Libraries"></div>
         <div id="shared-library-area" class="shared-library-area" hidden></div>
         <div class="library-panel-actions">
           <button id="create-another-library-button" type="button">Create another library…</button>
@@ -297,7 +303,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <dialog id="url-dialog" class="confirm-dialog panel-dialog" aria-label="Load bgreco URL">
-      <section id="url-mode" class="mode-panel" aria-label="Import bgreco chart URL">
+      <section class="mode-panel" aria-label="Import bgreco chart URL">
         <button class="dialog-close" id="url-cancel-button" type="button" aria-label="Close">×</button>
         <h2>Load bgreco URL</h2>
         <p class="mode-instructions" id="url-import-instructions">
@@ -328,7 +334,7 @@
     <button id="library-open-button" class="wide-button" type="button">Open library</button>
     <div id="library-google-section">
       <p class="dialog-or" aria-hidden="true"><span>or</span></p>
-      <button id="library-google-sign-in-button" class="wide-button google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><span>Sign in with Google</span></button>
+      <button id="library-google-sign-in-button" class="wide-button google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Sign in with Google</span></button>
       <p class="hint">Signing in remembers your library links, so you can open them on any device. Magic links keep working either way.</p>
     </div>
     <p id="library-signed-in-note" class="hint" hidden></p>
@@ -345,7 +351,7 @@
     <label class="field-label" for="library-name-input">Library name:</label>
     <input id="library-name-input" type="text" autocomplete="off" maxlength="200" value="My charts">
     <p id="save-library-error" class="inline-error" role="alert" hidden></p>
-    <button id="library-create-google-button" class="wide-button google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><span>Create and remember with Google</span></button>
+    <button id="library-create-google-button" class="wide-button google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Create and remember with Google</span></button>
     <p class="dialog-or" id="library-create-or" aria-hidden="true"><span>or</span></p>
     <button id="library-create-confirm-button" class="wide-button" type="button">Create with magic link only</button>
     <p class="hint" id="library-create-hint">Signing in remembers your library links, so you can open them on any device. Magic links keep working either way, even if you sign out.</p>
@@ -440,7 +446,7 @@
     <div class="library-dialog-actions">
       <span class="library-dialog-spacer"></span>
       <button id="sign-in-cancel-button" type="button">Cancel</button>
-      <button id="sign-in-continue-button" class="google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></svg><span>Continue to Google sign-in</span></button>
+      <button id="sign-in-continue-button" class="google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Continue to Google sign-in</span></button>
     </div>
   </dialog>
 
