@@ -1,20 +1,16 @@
 /* bgreco look: white page, Times text, native-looking controls.
-   The custom properties are the one home for the values that
-   repeat across the editor: font stacks, colors, the
-   sidebar width, shell gutters, and dialog widths. A value
-   used once, or one that merely coincides with another, stays
-   a literal where it is used. Breakpoints stay literals too:
-   media and container query conditions cannot read custom
-   properties. The print block near the end has its own
-   properties, mirroring PRINT_SPEC in app.js. */
+   The custom properties here are the one home for repeated
+   editor values such as colors, the sidebar width, shell
+   gutters, and dialog widths. Chart text roles, primitive
+   strokes, and print-page values are the exception: app.js
+   publishes TEXT_ROLES, CHART_STROKES, and PRINT_SPEC as
+   custom properties before the first render, and this
+   stylesheet consumes them without restating their values.
+   Breakpoints stay literals because media and container
+   query conditions cannot read custom properties. */
 :root {
   color-scheme: light;
-  --font-serif: "Times New Roman", Times, serif;
   --font-sans: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
-  /* Chart text uses Arial/Times in the editor and Print;
-     the PDF's standard Helvetica/Times are their
-     metric-compatible counterparts. */
-  --font-chart-sans: Arial, "Helvetica Neue", Helvetica, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --ink: #000;
   --paper: #fff;
@@ -60,7 +56,7 @@
   --library-dialog-width: 620px;
   --dialog-gutter: 32px;
   --library-dialog-gutter: 48px;
-  font-family: var(--font-serif);
+  font-family: var(--font-chart-serif);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
@@ -179,7 +175,7 @@ textarea { resize: vertical; line-height: 1.45; }
 #add-row-button, #edit-colors-button, .back-link,
 .row-control .edit-labels-button, .row-control .remove-row-button {
   border: 0; background: transparent; color: var(--link); padding: 0;
-  font-family: var(--font-serif); font-size: 16px;
+  font-family: var(--font-chart-serif); font-size: 16px;
   font-weight: 400; text-decoration: underline; text-align: left;
 }
 #add-row-button:hover:not(:disabled), #edit-colors-button:hover:not(:disabled),
@@ -510,7 +506,9 @@ textarea { resize: vertical; line-height: 1.45; }
 .printed-title {
   flex: none;
   margin: 0 0 2px; color: var(--ink); text-align: center;
-  font-family: var(--font-serif); font-size: 28px; font-weight: 700;
+  font-family: var(--font-chart-serif);
+  font-size: var(--text-title-size);
+  font-weight: var(--text-title-weight);
 }
 /* The SVG box fills the chart card below the title; the
    viewBox frame reserves its own legend band and padding in
@@ -531,30 +529,43 @@ textarea { resize: vertical; line-height: 1.45; }
   .chart-card { flex: none; }
   #chart-svg { flex: none; height: auto; }
 }
-.row-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.row-line { fill: none; stroke: var(--ink); stroke-width: var(--stroke-row-line); stroke-linecap: round; }
 .chair, .stand-target, .podium { cursor: pointer; outline: none; }
-.chair rect { stroke-width: 2; }
+.chair rect { stroke-width: var(--stroke-chair); }
 .chair text, .stand-target text, .podium text {
   pointer-events: none; user-select: none;
 }
 .chair text {
   font-family: var(--font-chart-sans);
-  font-weight: 400; paint-order: stroke; stroke-linejoin: round;
+  font-weight: var(--text-chair-weight);
+  paint-order: stroke; stroke-linejoin: round;
 }
-.stand-target text, .podium text {
-  font-family: var(--font-serif);
+.stand-target text, .podium text, .stand-legend {
+  font-family: var(--font-chart-serif);
+}
+.stand-legend {
+  font-size: var(--text-legend-size);
+  font-weight: var(--text-legend-weight);
 }
 .chair.hidden-chair rect { fill: var(--paper); stroke: var(--disabled-gray); }
 .chair.hidden-chair text, .stand-target.off text { display: none; }
 .stand-target rect { fill: var(--paper); stroke: var(--disabled-gray); }
-.stand-target text { fill: var(--ink); font-size: 22px; font-weight: 700; }
+.stand-target text {
+  fill: var(--ink); font-size: var(--text-stand-size);
+  font-weight: var(--text-stand-weight);
+}
+.stand-target rect { stroke-width: var(--stroke-stand); }
 .stand-target:hover rect, .stand-target:focus rect { stroke: var(--control-gray); }
-.podium rect { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
-.podium text { fill: var(--ink); font-size: 19px; font-weight: 700; }
+.podium rect { fill: var(--paper); stroke: var(--ink); stroke-width: var(--stroke-podium); }
+.podium text {
+  fill: var(--ink); font-size: var(--text-podium-size);
+  font-weight: var(--text-podium-weight);
+}
 .podium.disabled rect { fill: var(--paper); stroke: var(--disabled-gray); }
 .podium.disabled text {
   fill: var(--disabled-gray); font-family: var(--font-chart-sans);
-  font-size: 16px; font-weight: 400;
+  font-size: var(--text-podium-disabled-size);
+  font-weight: var(--text-podium-disabled-weight);
 }
 .chair:focus-visible rect, .stand-target:focus-visible rect, .podium:focus-visible rect {
   stroke: #0000ff; stroke-width: 3;
@@ -566,6 +577,7 @@ textarea { resize: vertical; line-height: 1.45; }
 #chart-notes {
   width: 800px; max-width: 100%; height: 72px;
   font-family: var(--font-chart-sans);
+  font-weight: var(--text-notes-weight);
 }
 .printed-notes { display: none; }
 
@@ -593,7 +605,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .library-dialog, .share-dialog, .confirm-dialog {
   border: 1px solid var(--control-gray); border-radius: 0; background: var(--paper); color: var(--ink);
   box-shadow: none; padding: 16px;
-  font-family: var(--font-serif); font-size: 16px;
+  font-family: var(--font-chart-serif); font-size: 16px;
 }
 .library-dialog { width: min(var(--library-dialog-width), calc(100vw - var(--library-dialog-gutter))); }
 .share-dialog { width: min(var(--share-dialog-width), calc(100vw - var(--dialog-gutter))); }
@@ -667,7 +679,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .chart-file {
   display: flex; align-items: center; gap: 10px; width: 100%;
   padding: 7px 9px; border: 1px solid transparent; background: transparent;
-  text-align: left; font-family: var(--font-serif); font-size: 16px;
+  text-align: left; font-family: var(--font-chart-serif); font-size: 16px;
 }
 .chart-file:hover:not(:disabled) { background: #eeeeee; border-color: transparent; }
 div.chart-file { cursor: pointer; box-sizing: border-box; }
@@ -680,7 +692,7 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
   flex: 0 0 auto; display: grid; place-items: center;
   width: 30px; height: 36px; border: 1px solid #c3cad9;
   background: var(--paper); color: var(--ink);
-  font-family: var(--font-serif); font-size: 17px;
+  font-family: var(--font-chart-serif); font-size: 17px;
 }
 .chart-file.selected .chart-file-icon { border-color: #93a9c4; }
 .chart-file-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
@@ -711,45 +723,17 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 }
 .chart-file.selected .chart-file-meta { color: #334155; }
 
-/* One print specification, two renderers: this block and
-   the generated PDF (PRINT_SPEC in app.js) describe the same
-   Letter-landscape page in physical units, so Print and
-   Download PDF produce the same document. The custom
-   properties below mirror PRINT_SPEC value for value;
-   tests/app-print-spec.test.js parses both and fails if
-   they drift. @page cannot read custom properties, so its
-   size and margin are literals the same test verifies.
-   Fonts: editor and print request Arial for chair labels
-   and notes and Times New Roman for title, stand marks,
-   podium, and legend. The PDF names standard Helvetica
-   and Times, their metric-compatible counterparts, so
-   families, weights, advance widths, and wrapping agree
-   without embedding. Every role's weight is exactly 400
-   or 700 in both renderers: title, stand, podium, and
-   legend bold; chair labels and notes regular. Text
-   outside WinAnsi is the one exception: the PDF embeds
-   DejaVu Sans regular/bold at the same sizes and weights,
+/* One print specification, two renderers: PRINT_SPEC and
+   TEXT_ROLES in app.js describe the Letter-landscape page
+   and every text role, and app.js publishes them as the
+   --print-* custom properties consumed below. @page cannot
+   read custom properties, so its size and margin are
+   literals the print-spec test verifies against the spec.
+   Text outside WinAnsi is the one family exception: the
+   PDF embeds DejaVu Sans at the same sizes and weights,
    while editor and print fall back to system glyphs. */
 @media print {
   @page { size: letter landscape; margin: 0.35in; }
-  :root {
-    --print-serif: "Times New Roman", Times, serif;
-    --print-sans: Arial, "Helvetica Neue", Helvetica, sans-serif;
-    --print-title-size: 22.5pt;
-    --print-title-leading: 28.125pt;
-    --print-title-weight: 700;
-    --print-title-margin-bottom: 1.5pt;
-    --print-notes-size: 10.5pt;
-    --print-notes-leading: 15.225pt;
-    --print-notes-weight: 400;
-    --print-notes-margin-top: 7.5pt;
-    --print-chart-max-height: 6.35in;
-    --print-chair-weight: 400;
-    --print-stand-weight: 700;
-    --print-podium-weight: 700;
-    --print-legend-weight: 700;
-    --print-row-line-opacity: 0.72;
-  }
   html, body { background: var(--paper) !important; min-height: auto; }
   body {
     margin: 0; font-size: var(--print-notes-size);
@@ -802,7 +786,9 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
   }
   /* The hidden set, one list: PRINT_SPEC.hiddenSelectors in
      app.js carries the same selectors for the PDF clone,
-     and the print-spec test holds the two lists equal. */
+     and the print-spec test holds the two lists equal.
+     CSS cannot consume a selector list from a custom
+     property, so this is the one deliberate restatement. */
   .chair.hidden-chair, .stand-target.off, .stand-target rect,
   .podium.disabled, .stand-legend.no-enabled-stands {
     display: none !important;
@@ -838,7 +824,7 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 .app-banner[hidden] { display: none; }
 .app-banner button {
   border: 0; background: transparent; color: var(--link); padding: 0;
-  font-family: var(--font-serif); font-size: 16px;
+  font-family: var(--font-chart-serif); font-size: 16px;
   text-decoration: underline; cursor: pointer;
 }
 .app-banner button:hover:not(:disabled) { background: transparent; }

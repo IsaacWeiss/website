@@ -85,6 +85,77 @@
     defaultLabelSize: 15
   });
 
+  // Seat numbering is one enumeration, not three booleans:
+  // the booleans admitted dormant combinations (letters
+  // checked while restart was off, restart checked while
+  // numbers were off) that rendered identically to a plainer
+  // mode yet resurfaced when a box was rechecked. The enum
+  // keeps exactly the four states that draw differently.
+  // Bgreco still stores three flags; they exist only at that
+  // boundary, converted by numberingFromFlags/numberingFlags.
+  // Internal snapshots written before the enum carry the old
+  // boolean field names instead; resolveNumbering reads both
+  // forms so old baselines, history, and sessions still load.
+  const NUMBERING = Object.freeze({
+    none: 'none',
+    continuous: 'continuous',
+    restart: 'restart',
+    letters: 'letters'
+  });
+  function numberingFromFlags(showNumbers, restart, letters) {
+    if (showNumbers === false) return NUMBERING.none;
+    if (restart && letters) return NUMBERING.letters;
+    if (restart) return NUMBERING.restart;
+    return NUMBERING.continuous;
+  }
+  function resolveNumbering(chart) {
+    if (chart && Object.values(NUMBERING).includes(chart.numbering)) {
+      return chart.numbering;
+    }
+    return numberingFromFlags(
+      chart && chart.showNumbers,
+      Boolean(chart && chart.restartNumbers),
+      Boolean(chart && chart.rowLetters));
+  }
+  // The bgreco flag triple for an enum value. Dormant flag
+  // combinations have no enum value and export as the plain
+  // mode they always rendered as.
+  function numberingFlags(numbering) {
+    // Key order matches the reference writer's field order,
+    // so exported JSON keeps its familiar shape.
+    return {
+      letterRows: numbering === NUMBERING.letters,
+      restartNumbering: numbering === NUMBERING.restart
+        || numbering === NUMBERING.letters,
+      showNumbers: numbering !== NUMBERING.none
+    };
+  }
+
+  // One home for chart defaults: what a fresh chart starts
+  // as, and what normalization supplies when a stored chart
+  // is missing a field. A true default is opt-out (only an
+  // explicit false turns it off, matching bgreco fields that
+  // default on); a false default is opt-in. The template is
+  // the fresh-guest chart; the empty scaffold is a new chart
+  // inside a library and the repair shape for a stored chart
+  // with no usable rows.
+  const CHART_DEFAULTS = Object.freeze({
+    templateRowCounts: Object.freeze([8, 12, 16, 20, 12]),
+    templateStraightRows: 1,
+    emptyRowCount: 8,
+    numbering: NUMBERING.continuous,
+    showStands: false,
+    colorChairs: true,
+    colorLabels: true,
+    flip: false,
+    seatSize: LIMITS.defaultSeatSize,
+    podiumEnabled: false,
+    podiumStand: true
+  });
+  function defaultedBoolean(value, fallback) {
+    return fallback ? value !== false : Boolean(value);
+  }
+
   // Link formats. Byte counts are the entropy; character
   // lengths are their base64url encodings without padding
   // (ceil(bytes * 8 / 6) characters), except the collaboration
@@ -111,6 +182,97 @@
     collabKey: new RegExp(
       `^[A-Za-z0-9_-]{${LINK_FORMAT.collabKeyLength}}$`)
   });
+  // One link classifier for every link shape the app opens
+  // or accepts pasted: library magic links, collaboration
+  // links, snapshot links, bgreco chart URLs, and a bare
+  // library code. The opener (hash routing, the open-library
+  // dialog, the bgreco importer) switches on `kind` instead
+  // of restating fragment patterns. Two strictness levels:
+  // hashOnly is the address-bar form, anchored to the whole
+  // fragment, so a malformed fragment is simply not a link;
+  // the pasted form finds a fragment inside a full URL or
+  // surrounding text and also accepts a bare library code
+  // with spaces stripped, as the open dialog always has.
+  // A library fragment whose code fails validation still
+  // classifies as kind 'library' with code null, because the
+  // opener's response differs: "that library link could not
+  // be read" for a recognizable-but-broken library link,
+  // silence for a fragment that was never a link at all.
+  // Priority when several shapes appear in one pasted text
+  // is library, collaboration, snapshot, bgreco, bare code:
+  // the open-library dialog historically extracted a library
+  // fragment from anywhere in the paste, and that wins.
+  const LINK_KIND = Object.freeze({
+    library: 'library',
+    collab: 'collab',
+    snapshot: 'snapshot',
+    bgreco: 'bgreco',
+    unknown: 'unknown'
+  });
+  function validLibraryCode(cleaned) {
+    // 43 base64url characters decode to exactly 32 bytes;
+    // charset plus length is the whole check (the final
+    // character's unused low bits are ignored by decoders,
+    // as they were when this validation decoded for real).
+    return cleaned.length === LINK_FORMAT.libraryCodeLength
+      && LINK_PATTERNS.libraryCode.test(cleaned)
+      ? cleaned : null;
+  }
+  function classifyLink(value, { hashOnly = false } = {}) {
+    const text = String(value || '');
+    const collabPattern = new RegExp(
+      `#c=([A-Za-z0-9]{${LINK_FORMAT.collabIdLength}})`
+      + `\.([A-Za-z0-9_-]{${LINK_FORMAT.collabKeyLength}})`);
+    if (hashOnly) {
+      let match = text.match(/^#library=([A-Za-z0-9_-]+)$/);
+      if (match) {
+        return { kind: LINK_KIND.library,
+          code: validLibraryCode(match[1]) };
+      }
+      match = text.match(new RegExp(`^${collabPattern.source}$`));
+      if (match) {
+        return { kind: LINK_KIND.collab, id: match[1], key: match[2] };
+      }
+      match = text.match(/^#chart=([A-Za-z0-9_-]+)$/);
+      if (match) return { kind: LINK_KIND.snapshot, data: match[1] };
+      return { kind: LINK_KIND.unknown };
+    }
+    let match = text.match(/#library=([A-Za-z0-9_-]+)/);
+    if (match) {
+      return { kind: LINK_KIND.library,
+        code: validLibraryCode(match[1]) };
+    }
+    match = text.match(new RegExp(
+      `${collabPattern.source}(?![A-Za-z0-9_-])`));
+    if (match) {
+      return { kind: LINK_KIND.collab, id: match[1], key: match[2] };
+    }
+    match = text.match(/#chart=([A-Za-z0-9_-]+)/);
+    if (match) return { kind: LINK_KIND.snapshot, data: match[1] };
+    const bgreco = parseBgrecoChartUrl(text.trim());
+    if (bgreco) return { kind: LINK_KIND.bgreco, ...bgreco };
+    // Bare library code: spaces from copying by hand are
+    // stripped, as the open dialog has always done. Dashes
+    // are code characters and stay.
+    const cleaned = text.replace(/[^A-Za-z0-9_-]/g, '');
+    const code = validLibraryCode(cleaned);
+    if (code) return { kind: LINK_KIND.library, code };
+    return { kind: LINK_KIND.unknown };
+  }
+  // The fragment half of a link, inverse of classifyLink:
+  // classifyLink(formatLinkFragment(link), { hashOnly: true })
+  // returns the same kind and payload for the three fragment
+  // kinds. Bgreco links are foreign URLs, not fragments, and
+  // have no format here.
+  function formatLinkFragment(link) {
+    switch (link && link.kind) {
+      case LINK_KIND.library: return `#library=${link.code}`;
+      case LINK_KIND.collab: return `#c=${link.id}.${link.key}`;
+      case LINK_KIND.snapshot: return `#chart=${link.data}`;
+      default: return null;
+    }
+  }
+
   const DEFAULT_SLOT = Object.freeze({
     hidden: false,
     color: '#000000',
@@ -302,7 +464,8 @@
       visibleColumnsByRow.push(visibleColumns);
     });
 
-    if (!chart.showNumbers) return assignments;
+    const numbering = resolveNumbering(chart);
+    if (numbering === NUMBERING.none) return assignments;
 
     // Generated numbers are view-relative: they should read left-to-right
     // in whichever orientation is currently displayed. In flipped mode the
@@ -319,8 +482,9 @@
       numberingOrder.forEach((columnIndex) => {
         const assignment = assignments.get(slotKey(rowIndex, columnIndex));
         if (!assignment) return;
-        if (chart.restartNumbers) {
-          assignment.number = chart.rowLetters
+        if (numbering === NUMBERING.restart
+          || numbering === NUMBERING.letters) {
+          assignment.number = numbering === NUMBERING.letters
             ? `${String.fromCharCode(65 + rowIndex)}${rowNumber}`
             : String(rowNumber);
           rowNumber += 1;
@@ -485,6 +649,8 @@
     const rowCounts = data.rows.slice(0, LIMITS.maxRows)
       .map((count) => clampInteger(count, 0, LIMITS.maxChairsPerRow, 0));
     if (!rowCounts.length) return null;
+    const numbering = numberingFromFlags(data.showNumbers,
+      Boolean(data.restartNumbering), Boolean(data.letterRows));
     const labelsByRow = Array.isArray(data.labels) ? data.labels : [];
     const fontSizes = Array.isArray(data.customRowFontSizes) ? data.customRowFontSizes : [];
     const rows = rowCounts.map((count, rowIndex) => {
@@ -502,6 +668,10 @@
         if (labels.length === 0) labels = [''];
       }
       const factor = Number(fontSizes[rowIndex]);
+      // Bgreco keys the label-size base on the raw letterRows
+      // flag, even when restartNumbering is off and the flag
+      // is dormant for numbering; keep that boundary quirk so
+      // imported label sizes do not shift.
       const baseFontSize = data.letterRows ? 14 : 16;
       return {
         count,
@@ -518,8 +688,10 @@
     const sharedStands = {};
     const chairsByRow = Array.isArray(data.chairs) ? data.chairs : [];
     const standsByRow = Array.isArray(data.stands) ? data.stands : [];
-    const colorChairs = data.colorChairs !== false;
-    const colorLabels = data.colorLabels !== false;
+    const colorChairs = defaultedBoolean(data.colorChairs,
+      CHART_DEFAULTS.colorChairs);
+    const colorLabels = defaultedBoolean(data.colorLabels,
+      CHART_DEFAULTS.colorLabels);
 
     rows.forEach((row, rowIndex) => {
       const chairs = Array.isArray(chairsByRow[rowIndex]) ? chairsByRow[rowIndex] : [];
@@ -550,20 +722,21 @@
       notes: normalizeNewlines(data.notes).slice(0, LIMITS.maxNotesLength),
       rows,
       straightRows: clampInteger(data.straightRows, 0, rows.length, 0),
-      showNumbers: data.showNumbers !== false,
-      restartNumbers: Boolean(data.restartNumbering),
-      rowLetters: Boolean(data.letterRows),
-      showStands: Boolean(data.showStands),
+      numbering,
+      showStands: defaultedBoolean(data.showStands,
+        CHART_DEFAULTS.showStands),
       colorChairs,
       colorLabels,
       sharedStands,
-      flip: Boolean(data.flip),
+      flip: defaultedBoolean(data.flip, CHART_DEFAULTS.flip),
       // bgreco labels remain horizontal while chair squares follow the arc.
       seatSize: clampInteger(
         Number(data.customScale || 1) * rowScale(rowCounts.length) * 100,
-        LIMITS.minSeatSize, LIMITS.maxSeatSize, LIMITS.defaultSeatSize),
-      podiumEnabled: Boolean(data.showPodium),
-      podiumStand: data.showPodiumStand !== false,
+        LIMITS.minSeatSize, LIMITS.maxSeatSize, CHART_DEFAULTS.seatSize),
+      podiumEnabled: defaultedBoolean(data.showPodium,
+        CHART_DEFAULTS.podiumEnabled),
+      podiumStand: defaultedBoolean(data.showPodiumStand,
+        CHART_DEFAULTS.podiumStand),
       slots
     };
   }
@@ -605,17 +778,18 @@
 
     return {
       version: 6,
-      colorChairs: chart.colorChairs !== false,
-      colorLabels: chart.colorLabels !== false,
+      colorChairs: defaultedBoolean(chart.colorChairs,
+        CHART_DEFAULTS.colorChairs),
+      colorLabels: defaultedBoolean(chart.colorLabels,
+        CHART_DEFAULTS.colorLabels),
       customScale: clamp(
         Number(chart.seatSize || LIMITS.defaultSeatSize)
           / (100 * rowScale(rows.length)),
         LIMITS.minSeatSize / 100, LIMITS.maxSeatSize / 100, 1),
-      flip: Boolean(chart.flip),
-      letterRows: Boolean(chart.rowLetters),
-      restartNumbering: Boolean(chart.restartNumbers),
-      showNumbers: chart.showNumbers !== false,
-      showStands: Boolean(chart.showStands),
+      flip: defaultedBoolean(chart.flip, CHART_DEFAULTS.flip),
+      ...numberingFlags(resolveNumbering(chart)),
+      showStands: defaultedBoolean(chart.showStands,
+        CHART_DEFAULTS.showStands),
       straightRows: clampInteger(chart.straightRows, 0, rows.length, 0),
       // Export does not truncate title, notes, or labels:
       // the limits bite on import and normalization, and
@@ -624,8 +798,10 @@
       // exports whole rather than losing text silently.
       title: String(chart.title || ''),
       notes: normalizeNewlines(chart.notes),
-      showPodium: Boolean(chart.podiumEnabled),
-      showPodiumStand: chart.podiumStand !== false,
+      showPodium: defaultedBoolean(chart.podiumEnabled,
+        CHART_DEFAULTS.podiumEnabled),
+      showPodiumStand: defaultedBoolean(chart.podiumStand,
+        CHART_DEFAULTS.podiumStand),
       chairs: hasChairData ? chairs : [],
       rows: rows.map((row) => chairsInRow(row)),
       stands: hasStandData ? stands : [],
@@ -639,7 +815,8 @@
           ? Number((clamp(Number(row.labelSize) || LIMITS.defaultLabelSize,
               LIMITS.minLabelSize, LIMITS.maxLabelSize,
               LIMITS.defaultLabelSize)
-            / ((chart.rowLetters ? 14 : 16) * rowScale(rows.length))).toFixed(4))
+            / ((resolveNumbering(chart) === NUMBERING.letters ? 14 : 16)
+              * rowScale(rows.length))).toFixed(4))
           : null
       ))
     };
@@ -661,8 +838,17 @@
     VIEWBOX,
     GEOMETRY,
     LIMITS,
+    NUMBERING,
+    CHART_DEFAULTS,
+    numberingFromFlags,
+    resolveNumbering,
+    numberingFlags,
+    defaultedBoolean,
     LINK_FORMAT,
     LINK_PATTERNS,
+    LINK_KIND,
+    classifyLink,
+    formatLinkFragment,
     chairSymbolSize,
     DEFAULT_SLOT,
     clamp,

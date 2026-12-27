@@ -4,6 +4,8 @@
   const Core = window.SeatingChartCore;
   const GEOMETRY = Core.GEOMETRY;
   const LIMITS = Core.LIMITS;
+  const NUMBERING = Core.NUMBERING;
+  const CHART_DEFAULTS = Core.CHART_DEFAULTS;
   const GUEST_SESSION_KEY = 'orchestra-seating-chart:guest-session';
   const GUEST_MIRROR_KEY = 'orchestra-seating-chart:guest-mirror';
   const LIBRARIES_CACHE_KEY = 'orchestra-seating-chart:libraries-cache';
@@ -27,6 +29,135 @@
     '#00dd00', '#38761d', '#0088ff', '#0000ff', '#dd00dd', '#9900ff'
   ];
 
+  // One specification for every chart text role. Editor and
+  // print request Arial or Times New Roman; the PDF names
+  // standard Helvetica or Times, their metric-compatible
+  // counterparts. Sizes are SVG units for chart roles and
+  // physical points for the title and notes page roles.
+  // CSS receives these values as custom properties below, so
+  // the stylesheet consumes this table instead of restating
+  // families, sizes, weights, or strokes.
+  const CHART_SANS_STACK =
+    'Arial, "Helvetica Neue", Helvetica, sans-serif';
+  const CHART_SERIF_STACK = '"Times New Roman", Times, serif';
+  const TEXT_ROLES = Object.freeze({
+    chair: Object.freeze({
+      stack: CHART_SANS_STACK, pdfFamily: 'helvetica',
+      weight: 400, baseline: 'central'
+    }),
+    stand: Object.freeze({
+      stack: CHART_SERIF_STACK, pdfFamily: 'times',
+      weight: 700, size: 22, baselineOffsetY: 6.5
+    }),
+    podium: Object.freeze({
+      stack: CHART_SERIF_STACK, pdfFamily: 'times',
+      weight: 700, size: 19, baseline: 'central',
+      baselineOffsetY: 1
+    }),
+    podiumDisabled: Object.freeze({
+      stack: CHART_SANS_STACK, pdfFamily: 'helvetica',
+      weight: 400, size: 16, firstBaselineOffsetY: -14,
+      lineHeight: 17
+    }),
+    legend: Object.freeze({
+      stack: CHART_SERIF_STACK, pdfFamily: 'times',
+      weight: 700, size: 15
+    }),
+    title: Object.freeze({
+      stack: CHART_SERIF_STACK, pdfFamily: 'times',
+      weight: 700, editorSize: 28, sizePt: 22.5,
+      leadingPt: 28.125, baselineEm: 0.89,
+      marginBottomPt: 1.5
+    }),
+    notes: Object.freeze({
+      stack: CHART_SANS_STACK, pdfFamily: 'helvetica',
+      weight: 400, sizePt: 10.5, leadingPt: 15.225,
+      baselineEm: 0.91, marginTopPt: 7.5
+    })
+  });
+  // Primitive stroke widths, shared by CSS drawing and by
+  // bounds extents. The label halo is derived from label
+  // size in labelStrokeWidth, with these named parameters.
+  const CHART_STROKES = Object.freeze({
+    chair: 2, rowLine: 2, podium: 2, stand: 1,
+    labelHaloMin: 2.5, labelHaloEm: 0.3
+  });
+  // The Letter-landscape page Print and Download PDF both
+  // produce, in physical points. Title and notes typography
+  // comes from TEXT_ROLES; this object owns page geometry
+  // and the hidden set neither renderer draws.
+  const PRINT_SPEC = Object.freeze({
+    pageWidthPt: 792, // US Letter landscape
+    pageHeightPt: 612,
+    marginPt: 25.2, // 0.35in on every side
+    titleSizePt: TEXT_ROLES.title.sizePt,
+    titleLeadingPt: TEXT_ROLES.title.leadingPt,
+    titleMarginBottomPt: TEXT_ROLES.title.marginBottomPt,
+    titleBaselineEm: TEXT_ROLES.title.baselineEm,
+    notesSizePt: TEXT_ROLES.notes.sizePt,
+    notesLeadingPt: TEXT_ROLES.notes.leadingPt,
+    notesMarginTopPt: TEXT_ROLES.notes.marginTopPt,
+    notesBaselineEm: TEXT_ROLES.notes.baselineEm,
+    chartMaxHeightPt: 457.2, // 6.35in cap
+    rowLineOpacity: 0.72,
+    hiddenSelectors: Object.freeze([
+      '.chair.hidden-chair',
+      '.stand-target.off',
+      '.stand-target rect',
+      '.podium.disabled',
+      '.stand-legend.no-enabled-stands'
+    ])
+  });
+  // Publish the role and page specifications to CSS. The
+  // script runs before the first render, so editor and
+  // print styles read the same values the bounds code,
+  // SVG creation, and PDF builder read.
+  (function applyTextRoleStyles() {
+    const style = document.documentElement.style;
+    const set = (name, value) => style.setProperty(name, String(value));
+    set('--font-chart-sans', CHART_SANS_STACK);
+    set('--font-chart-serif', CHART_SERIF_STACK);
+    set('--text-title-size', `${TEXT_ROLES.title.editorSize}px`);
+    set('--text-title-weight', TEXT_ROLES.title.weight);
+    set('--text-chair-weight', TEXT_ROLES.chair.weight);
+    set('--text-stand-size', `${TEXT_ROLES.stand.size}px`);
+    set('--text-stand-weight', TEXT_ROLES.stand.weight);
+    set('--text-podium-size', `${TEXT_ROLES.podium.size}px`);
+    set('--text-podium-weight', TEXT_ROLES.podium.weight);
+    set('--text-podium-disabled-size',
+      `${TEXT_ROLES.podiumDisabled.size}px`);
+    set('--text-podium-disabled-weight',
+      TEXT_ROLES.podiumDisabled.weight);
+    set('--text-legend-size', `${TEXT_ROLES.legend.size}px`);
+    set('--text-legend-weight', TEXT_ROLES.legend.weight);
+    set('--text-notes-weight', TEXT_ROLES.notes.weight);
+    set('--stroke-chair', `${CHART_STROKES.chair}px`);
+    set('--stroke-row-line', `${CHART_STROKES.rowLine}px`);
+    set('--stroke-podium', `${CHART_STROKES.podium}px`);
+    set('--stroke-stand', `${CHART_STROKES.stand}px`);
+    set('--print-serif', CHART_SERIF_STACK);
+    set('--print-sans', CHART_SANS_STACK);
+    set('--print-title-size', `${PRINT_SPEC.titleSizePt}pt`);
+    set('--print-title-leading', `${PRINT_SPEC.titleLeadingPt}pt`);
+    set('--print-title-weight', TEXT_ROLES.title.weight);
+    set('--print-title-margin-bottom',
+      `${PRINT_SPEC.titleMarginBottomPt}pt`);
+    set('--print-notes-size', `${PRINT_SPEC.notesSizePt}pt`);
+    set('--print-notes-leading', `${PRINT_SPEC.notesLeadingPt}pt`);
+    set('--print-notes-weight', TEXT_ROLES.notes.weight);
+    set('--print-notes-margin-top',
+      `${PRINT_SPEC.notesMarginTopPt}pt`);
+    set('--print-chart-max-height',
+      `${PRINT_SPEC.chartMaxHeightPt}pt`);
+    set('--print-chair-weight', TEXT_ROLES.chair.weight);
+    set('--print-stand-weight', TEXT_ROLES.stand.weight);
+    set('--print-podium-weight', TEXT_ROLES.podium.weight);
+    set('--print-legend-weight', TEXT_ROLES.legend.weight);
+    set('--print-row-line-opacity', PRINT_SPEC.rowLineOpacity);
+  })();
+  const textRoleFont = (role, size = role.size) =>
+    `${role.weight} ${size}px ${role.stack}`;
+
   // Every element id is kebab-case and its key here is the
   // camelCase of the id (save-button -> elements.saveButton).
   const elements = Object.fromEntries(
@@ -45,15 +176,73 @@
     if (typeof dialog.close === 'function' && dialog.open) dialog.close();
     else dialog.removeAttribute('open');
   }
-  function closeOnBackdrop(dialog, close) {
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) close();
-    });
-  }
-  // × button and backdrop both close; close defaults to just closing.
-  function wireDialogClose(dialog, button, close = () => closeDialog(dialog)) {
-    button.addEventListener('click', close);
-    closeOnBackdrop(dialog, close);
+  // One dialog shell for all 24 dialogs. The dialogs
+  // themselves stay static markup with their own wording,
+  // focus choices, and consequences; what unifies is the
+  // dismiss policy wiring that used to be restated per
+  // dialog: which buttons dismiss (×, Cancel, Done where
+  // Done only closes), whether a backdrop click dismisses,
+  // what dismissal does beyond closing, whether a busy
+  // operation blocks dismissal, and what Esc does. Esc
+  // policies are named because they genuinely differ and
+  // the differences are load-bearing:
+  //   'native'         no listener; the browser closes the
+  //                    dialog and dismiss side effects (such
+  //                    as refocusing the empty-state New
+  //                    chart button) do not run, exactly as
+  //                    before this shell existed.
+  //   'dismiss'        Esc runs the same dismiss as ×.
+  //   'dismiss-prevent' Esc is prevented from closing
+  //                    natively, then dismiss runs (choice
+  //                    dialogs settle their promise there;
+  //                    delete-account goes back to sign-out).
+  //   'must-answer'    Esc does nothing; backdrop is off
+  //                    too, and only the dialog's own Done
+  //                    button leaves (remember popups).
+  //   'busy-guard'     Esc closes natively unless busyWhen
+  //                    says an operation is in flight.
+  // busyWhen also blocks ×/Cancel/backdrop dismissal. One
+  // preserved inconsistency: remove-shared has busyWhen
+  // but Esc 'native', so Esc can still close it mid-flight
+  // as it always could; changing that is a product call,
+  // not a refactor.
+  const dialogShells = new Map();
+  function defineDialog(dialog, {
+    closeButtons = [],
+    dismiss = null,
+    busyWhen = null,
+    escape = 'native',
+    backdrop = true
+  } = {}) {
+    const runDismiss = () => {
+      if (busyWhen && busyWhen()) return;
+      if (dismiss) dismiss();
+      else closeDialog(dialog);
+    };
+    closeButtons.forEach((button) =>
+      button.addEventListener('click', runDismiss));
+    if (backdrop) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) runDismiss();
+      });
+    }
+    if (escape === 'must-answer') {
+      dialog.addEventListener('cancel', (event) =>
+        event.preventDefault());
+    } else if (escape === 'busy-guard') {
+      dialog.addEventListener('cancel', (event) => {
+        if (busyWhen && busyWhen()) event.preventDefault();
+      });
+    } else if (escape === 'dismiss') {
+      dialog.addEventListener('cancel', runDismiss);
+    } else if (escape === 'dismiss-prevent') {
+      dialog.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        runDismiss();
+      });
+    }
+    dialogShells.set(dialog, { escape, backdrop });
+    return runDismiss;
   }
   // Copy feedback lives on the button itself: "✓ Copied" for
   // about two seconds, then back to the original label. The
@@ -355,12 +544,11 @@
   }
   elements.confirmOkButton.addEventListener('click', () => settleConfirm(true));
   elements.confirmAltButton.addEventListener('click', () => settleConfirm('alt'));
-  elements.confirmCancelButton.addEventListener('click', () => settleConfirm(false));
-  elements.confirmDialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    settleConfirm(false);
+  defineDialog(elements.confirmDialog, {
+    closeButtons: [elements.confirmCancelButton],
+    dismiss: () => settleConfirm(false),
+    escape: 'dismiss-prevent'
   });
-  closeOnBackdrop(elements.confirmDialog, () => settleConfirm(false));
 
   // Load/save interstitials explain the file round-trip before the
   // download or file picker happens.
@@ -378,17 +566,16 @@
     closeDialog(elements.fileDialog);
     processPendingTabSync();
   }
-  elements.fileCancelButton.addEventListener('click', closeFileDialog);
+  defineDialog(elements.fileDialog, {
+    closeButtons: [elements.fileCancelButton],
+    dismiss: closeFileDialog,
+    escape: 'dismiss-prevent'
+  });
   elements.fileActionButton.addEventListener('click', () => {
     const action = fileDialogAction;
     closeFileDialog();
     if (action) action();
   });
-  elements.fileDialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    closeFileDialog();
-  });
-  closeOnBackdrop(elements.fileDialog, closeFileDialog);
   let textEditSnapshot = null;
 
   function makeId(prefix = 'id') {
@@ -403,8 +590,13 @@
       count, labels: [], labelSize: LIMITS.defaultLabelSize
     }));
   }
-  function blankRows() { return rowsFromCounts([0, 0, 0, 0]); }
-  function defaultRows() { return rowsFromCounts([8, 12, 16, 20, 12]); }
+  function emptyRows() {
+    return rowsFromCounts(
+      Array(CHART_DEFAULTS.emptyRowCount).fill(0));
+  }
+  function defaultRows() {
+    return rowsFromCounts([...CHART_DEFAULTS.templateRowCounts]);
+  }
 
   // The template chart a fresh guest visitor lands on.
   // New charts inside a library are untitled and empty
@@ -414,21 +606,18 @@
       id: makeId('chart'),
       title,
       notes: '',
-      rows: untitled
-        ? rowsFromCounts([0, 0, 0, 0, 0, 0, 0, 0])
-        : defaultRows(),
-      straightRows: untitled ? 0 : 1,
-      showNumbers: true,
-      restartNumbers: false,
-      rowLetters: false,
-      showStands: false,
-      colorChairs: true,
-      colorLabels: true,
+      rows: untitled ? emptyRows() : defaultRows(),
+      straightRows: untitled
+        ? 0 : CHART_DEFAULTS.templateStraightRows,
+      numbering: CHART_DEFAULTS.numbering,
+      showStands: CHART_DEFAULTS.showStands,
+      colorChairs: CHART_DEFAULTS.colorChairs,
+      colorLabels: CHART_DEFAULTS.colorLabels,
       sharedStands: {},
-      flip: false,
-      seatSize: LIMITS.defaultSeatSize,
-      podiumEnabled: false,
-      podiumStand: true,
+      flip: CHART_DEFAULTS.flip,
+      seatSize: CHART_DEFAULTS.seatSize,
+      podiumEnabled: CHART_DEFAULTS.podiumEnabled,
+      podiumStand: CHART_DEFAULTS.podiumStand,
       slots: {}
     };
 
@@ -484,7 +673,7 @@
             LIMITS.minLabelSize, LIMITS.maxLabelSize,
             LIMITS.defaultLabelSize).toFixed(2))
         }))
-      : blankRows();
+      : emptyRows();
 
     const validSlotKey = (key, maxColumn) => {
       if (!/^\d+:\d+$/.test(key)) return false;
@@ -513,22 +702,36 @@
         .slice(0, LIMITS.maxNotesLength),
       rows,
       straightRows: Core.clampInteger(candidate.straightRows, 0, rows.length, 0),
-      showNumbers: candidate.showNumbers !== false,
-      restartNumbers: Boolean(candidate.restartNumbers),
-      rowLetters: Boolean(candidate.rowLetters),
-      showStands: Boolean(candidate.showStands),
-      colorChairs: candidate.colorChairs !== false,
-      colorLabels: candidate.colorLabels !== false,
+      // resolveNumbering also reads the pre-enum boolean
+      // fields, so snapshots written before revision 9 load
+      // as the mode they rendered as.
+      numbering: Core.resolveNumbering(candidate),
+      showStands: Core.defaultedBoolean(candidate.showStands,
+        CHART_DEFAULTS.showStands),
+      colorChairs: Core.defaultedBoolean(candidate.colorChairs,
+        CHART_DEFAULTS.colorChairs),
+      colorLabels: Core.defaultedBoolean(candidate.colorLabels,
+        CHART_DEFAULTS.colorLabels),
       sharedStands: candidate.sharedStands && typeof candidate.sharedStands === 'object'
         ? Object.fromEntries(Object.entries(candidate.sharedStands)
             .filter(([key, value]) => validSlotKey(
               key, LIMITS.maxChairsPerRow - 1) && value === true))
         : {},
-      flip: Boolean(candidate.flip),
+      flip: Core.defaultedBoolean(candidate.flip,
+        CHART_DEFAULTS.flip),
       seatSize: Core.clampInteger(candidate.seatSize,
-        LIMITS.minSeatSize, LIMITS.maxSeatSize, LIMITS.defaultSeatSize),
-      podiumEnabled: candidate.podiumEnabled !== false,
-      podiumStand: candidate.podiumStand !== false,
+        LIMITS.minSeatSize, LIMITS.maxSeatSize,
+        CHART_DEFAULTS.seatSize),
+      // Missing podiumEnabled used to normalize to shown,
+      // contradicting createChart and bgreco import, which
+      // both start hidden. Every chart this app or bgreco
+      // writes carries the field explicitly, so aligning
+      // the missing-field repair with the one default only
+      // changes malformed or hand-edited snapshots.
+      podiumEnabled: Core.defaultedBoolean(candidate.podiumEnabled,
+        CHART_DEFAULTS.podiumEnabled),
+      podiumStand: Core.defaultedBoolean(candidate.podiumStand,
+        CHART_DEFAULTS.podiumStand),
       slots
     };
   }
@@ -975,6 +1178,20 @@
   // is not a change, and neither is a false shared-stand entry.
   function canonicalChart(chart) {
     const copy = clone(chart);
+    // A baseline written before the numbering enum carries
+    // three booleans where the live chart carries one value;
+    // canonical form is the enum, so the migration itself is
+    // never an unsaved change. Boolean defaults likewise:
+    // a missing field and its default are the same chart.
+    copy.numbering = Core.resolveNumbering(copy);
+    delete copy.showNumbers;
+    delete copy.restartNumbers;
+    delete copy.rowLetters;
+    for (const field of ['showStands', 'colorChairs',
+      'colorLabels', 'flip', 'podiumEnabled', 'podiumStand']) {
+      copy[field] = Core.defaultedBoolean(copy[field],
+        CHART_DEFAULTS[field]);
+    }
     Object.entries(copy.slots || {}).forEach(([key, slot]) => {
       if (JSON.stringify(slot) === JSON.stringify(Core.DEFAULT_SLOT)) {
         delete copy.slots[key];
@@ -987,9 +1204,25 @@
     // and row label sizes; those are not edits.
     (copy.rows || []).forEach((row) => {
       if (!row.labels || !row.labels.length) row.labels = [];
-      if (!row.labels.length) row.labelSize = 15;
+      if (!row.labels.length) row.labelSize = LIMITS.defaultLabelSize;
     });
-    return JSON.stringify(copy);
+    // Field order is part of the canonical string, and a
+    // migrated baseline gains `numbering` at the end where a
+    // live chart carries it after straightRows. Rebuild in
+    // normalizeChart's field order so the two compare equal;
+    // unknown fields keep their relative order after these.
+    const fieldOrder = ['id', 'title', 'notes', 'rows',
+      'straightRows', 'numbering', 'showStands', 'colorChairs',
+      'colorLabels', 'sharedStands', 'flip', 'seatSize',
+      'podiumEnabled', 'podiumStand', 'slots'];
+    const ordered = {};
+    for (const field of fieldOrder) {
+      if (field in copy) ordered[field] = copy[field];
+    }
+    for (const field of Object.keys(copy)) {
+      if (!(field in ordered)) ordered[field] = copy[field];
+    }
+    return JSON.stringify(ordered);
   }
 
   function canonicalState(value) {
@@ -1952,11 +2185,21 @@
     elements.straightValue.textContent = String(chart.straightRows);
     elements.straightMinus.disabled = chart.straightRows <= 0;
     elements.straightPlus.disabled = chart.straightRows >= chart.rows.length;
-    elements.showNumbers.checked = chart.showNumbers;
-    elements.restartNumbers.checked = chart.restartNumbers;
-    elements.restartNumbers.disabled = !chart.showNumbers;
-    elements.rowLetters.checked = chart.rowLetters;
-    elements.rowLetters.disabled = !chart.showNumbers || !chart.restartNumbers;
+    // Three checkboxes, one enum: each box is checked
+    // exactly when the mode includes it, and a box is
+    // disabled when its mode is unreachable from here.
+    elements.showNumbers.checked =
+      chart.numbering !== NUMBERING.none;
+    elements.restartNumbers.checked =
+      chart.numbering === NUMBERING.restart
+      || chart.numbering === NUMBERING.letters;
+    elements.restartNumbers.disabled =
+      chart.numbering === NUMBERING.none;
+    elements.rowLetters.checked =
+      chart.numbering === NUMBERING.letters;
+    elements.rowLetters.disabled =
+      chart.numbering !== NUMBERING.restart
+      && chart.numbering !== NUMBERING.letters;
     elements.showStands.checked = chart.showStands;
     elements.standsHint.hidden = !chart.showStands;
     elements.flipChart.checked = chart.flip;
@@ -1989,7 +2232,6 @@
   // podium to fill the viewport.
   const FRAME = Object.freeze({
     padding: 8,
-    legendFontSize: 15,
     legendInsetX: 16,
     legendGap: 6,
     editorMinWidth: 900,
@@ -1997,12 +2239,9 @@
     printMinWidth: 640,
     printMinHeight: 320
   });
-  // Stroke widths the stylesheet draws around each primitive;
-  // extents include half of each so containment covers the
-  // ink, not just the geometry.
-  const STROKE = Object.freeze({
-    chair: 2, rowLine: 2, podium: 2, stand: 1
-  });
+  // Bounds include half of each primitive stroke so
+  // containment covers the ink, not just the geometry.
+  const STROKE = CHART_STROKES;
 
   function clampedSeatSize(chart) {
     return Core.clamp(chart.seatSize, LIMITS.minSeatSize,
@@ -2023,7 +2262,8 @@
   }
 
   function labelStrokeWidth(fontSize) {
-    return Math.max(2.5, fontSize * 0.3);
+    return Math.max(CHART_STROKES.labelHaloMin,
+      fontSize * CHART_STROKES.labelHaloEm);
   }
 
   // Measured text extents, centered horizontally on the
@@ -2073,11 +2313,10 @@
     return box;
   }
 
-  // The largest box over several font specs. Editor, print,
-  // and PDF draw some text in different fonts; measuring
-  // every spec that draws a primitive and taking the largest
-  // keeps one frame containing it in each spec, without
-  // unifying the specs themselves.
+  // The largest box over several font specs. Chair labels
+  // normally draw in the Arial/Helvetica pairing, but text
+  // outside WinAnsi embeds DejaVu in the PDF, so the frame
+  // contains the larger of the role face and that fallback.
   function measureTextMax(text, fonts, fontSize) {
     const box = { width: 0, left: 0, right: 0, ascent: 0, descent: 0 };
     fonts.forEach((font) => {
@@ -2102,8 +2341,9 @@
   // outside WinAnsi, so Arial and DejaVu are measured.
   function labelBox(text, fontSize) {
     const fonts = [
-      `${fontSize}px Arial, "Helvetica Neue", Helvetica, sans-serif`,
-      `${fontSize}px "DejaVu Sans", Arial, sans-serif`
+      textRoleFont(TEXT_ROLES.chair, fontSize),
+      `${TEXT_ROLES.chair.weight} ${fontSize}px `
+        + '"DejaVu Sans", Arial, sans-serif'
     ];
     const lines = text.split('%');
     let left = 0;
@@ -2206,15 +2446,17 @@
     const extents = rotatedHalfExtents(half, half, target.rotation);
     bounds.includeCentered(target.x, target.y,
       extents.halfX, extents.halfY);
-    // The × glyph: Times bold 22px on a baseline 6.5 below
-    // center, inside the target's rotated group, in the
-    // editor, print, and PDF alike.
+    // The × glyph sits on the stand role's baseline offset
+    // inside the target's rotated group, in the editor,
+    // print, and PDF alike.
     const glyph = measureTextMax('×', [
-      '700 22px "Times New Roman", Times, serif'
-    ], 22);
+      textRoleFont(TEXT_ROLES.stand)
+    ], TEXT_ROLES.stand.size);
+    const baselineY = TEXT_ROLES.stand.baselineOffsetY;
     includeRotatedBox(bounds, target.x, target.y, {
       minX: -glyph.left, maxX: glyph.right,
-      minY: 6.5 - glyph.ascent, maxY: 6.5 + glyph.descent
+      minY: baselineY - glyph.ascent,
+      maxY: baselineY + glyph.descent
     }, target.rotation);
   }
 
@@ -2225,18 +2467,22 @@
     if (!text) return;
     if (enabled) {
       const measured = measureTextMax('Podium', [
-        '700 19px "Times New Roman", Times, serif'
-      ], 19);
-      const half = Math.max(measured.ascent, measured.descent, 9.5);
+        textRoleFont(TEXT_ROLES.podium)
+      ], TEXT_ROLES.podium.size);
+      const half = Math.max(measured.ascent, measured.descent,
+        TEXT_ROLES.podium.size / 2);
+      const centerY = TEXT_ROLES.podium.baselineOffsetY;
       bounds.includeBox({
         minX: -measured.left, maxX: measured.right,
-        minY: 1 - half, maxY: 1 + half
+        minY: centerY - half, maxY: centerY + half
       }, layout.podium.x, layout.podium.y);
     } else {
       ['Click to', 'enable', 'podium'].forEach((line, index) => {
+        const role = TEXT_ROLES.podiumDisabled;
         const measured = measureText(line,
-          '16px Arial, "Helvetica Neue", Helvetica, sans-serif', 16);
-        const baseline = -14 + index * 17;
+          textRoleFont(role), role.size);
+        const baseline = role.firstBaselineOffsetY
+          + index * role.lineHeight;
         bounds.includeBox({
           minX: -measured.left, maxX: measured.right,
           minY: baseline - measured.ascent,
@@ -2416,8 +2662,8 @@
 
   function legendMetrics() {
     const measured = measureTextMax('× = music stand', [
-      `700 ${FRAME.legendFontSize}px "Times New Roman", Times, serif`
-    ], FRAME.legendFontSize);
+      textRoleFont(TEXT_ROLES.legend)
+    ], TEXT_ROLES.legend.size);
     return {
       ascent: measured.ascent,
       // Ink reach right of a start anchor, for the minimum
@@ -2653,9 +2899,9 @@
       // title above the SVG and the content below it.
       y: frame.legend.y,
       fill: '#475569',
-      'font-size': FRAME.legendFontSize,
-      'font-family': '"Times New Roman", Times, serif',
-      'font-weight': 700
+      'font-size': TEXT_ROLES.legend.size,
+      'font-family': TEXT_ROLES.legend.stack,
+      'font-weight': TEXT_ROLES.legend.weight
     }, '× = music stand');
     stands.push(legend);
     elements.standsLayer.replaceChildren(...stands);
@@ -2676,7 +2922,8 @@
         width: GEOMETRY.standSize, height: GEOMETRY.standSize, rx: 0
       }),
       svgElement('text', {
-        x: 0, y: 6.5, 'text-anchor': 'middle',
+        x: 0, y: TEXT_ROLES.stand.baselineOffsetY,
+        'text-anchor': 'middle',
         'data-pdf-text-role': 'stand'
       }, '×')
     );
@@ -2737,7 +2984,7 @@
             transform: `rotate(${-seat.rotation})`,
             'font-size': fontSize,
             'text-anchor': 'middle',
-            'dominant-baseline': 'central'
+            'dominant-baseline': TEXT_ROLES.chair.baseline
           });
           const lines = displayText.split('%');
           lines.forEach((line, index) => {
@@ -2794,7 +3041,9 @@
     group.append(svgElement('rect', { x: -width / 2, y: -height / 2, width, height, rx: 0 }));
     if (chart.podiumEnabled) {
       group.append(svgElement('text', {
-        x: 0, y: 1, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+        x: 0, y: TEXT_ROLES.podium.baselineOffsetY,
+        'text-anchor': 'middle',
+        'dominant-baseline': TEXT_ROLES.podium.baseline,
         'data-pdf-text-role': 'podium'
       }, 'Podium'));
     } else {
@@ -2803,7 +3052,12 @@
         'data-pdf-text-role': 'podium'
       });
       ['Click to', 'enable', 'podium'].forEach((line, index) => {
-        text.append(svgElement('tspan', { x: 0, dy: index === 0 ? -14 : 17 }, line));
+        text.append(svgElement('tspan', {
+          x: 0,
+          dy: index === 0
+            ? TEXT_ROLES.podiumDisabled.firstBaselineOffsetY
+            : TEXT_ROLES.podiumDisabled.lineHeight
+        }, line));
       });
       group.append(text);
     }
@@ -3163,7 +3417,10 @@
     const selected = elements.chartLibrary.querySelector('.chart-file.selected');
     if (selected) selected.focus();
   });
-  wireDialogClose(elements.libraryDialog, elements.libraryCloseButton, closeLibraryDialog);
+  defineDialog(elements.libraryDialog, {
+    closeButtons: [elements.libraryCloseButton],
+    dismiss: closeLibraryDialog
+  });
   elements.openAnotherLibraryButton.addEventListener('click', () => {
     closeLibraryDialog();
     openLoadLibraryDialog();
@@ -3186,9 +3443,9 @@
     if (!elements.signInDialog.open) openDialog(elements.signInDialog);
     elements.signInCancelButton.focus();
   });
-  const closeSignInDialog = () => closeDialog(elements.signInDialog);
-  elements.signInCancelButton.addEventListener('click', closeSignInDialog);
-  closeOnBackdrop(elements.signInDialog, closeSignInDialog);
+  defineDialog(elements.signInDialog, {
+    closeButtons: [elements.signInCancelButton]
+  });
   elements.signInContinueButton.addEventListener('click', () => {
     if (saveInFlight) {
       showSignInError('Wait for the save to finish, then sign in.');
@@ -4030,10 +4287,27 @@
     button.addEventListener('click', () => commit(step));
   });
 
+  // Numbering transitions between enum values. Turning
+  // numbers back on lands on continuous: the enum has no
+  // dormant restart/letters state to restore, by design.
+  const numberingCheckboxes = [
+    [elements.showNumbers, (chart) => {
+      chart.numbering = elements.showNumbers.checked
+        ? NUMBERING.continuous : NUMBERING.none;
+    }],
+    [elements.restartNumbers, (chart) => {
+      chart.numbering = elements.restartNumbers.checked
+        ? NUMBERING.restart : NUMBERING.continuous;
+    }],
+    [elements.rowLetters, (chart) => {
+      chart.numbering = elements.rowLetters.checked
+        ? NUMBERING.letters : NUMBERING.restart;
+    }]
+  ];
+  numberingCheckboxes.forEach(([input, apply]) => {
+    input.addEventListener('change', () => commit(apply));
+  });
   const checkboxes = [
-    [elements.showNumbers, 'showNumbers'],
-    [elements.restartNumbers, 'restartNumbers'],
-    [elements.rowLetters, 'rowLetters'],
     [elements.paintOutline, 'colorChairs'],
     [elements.paintLabel, 'colorLabels']
   ];
@@ -4112,73 +4386,14 @@
   }
   elements.printButton.addEventListener('click', printChart);
 
-  // One print specification, two renderers: PRINT_SPEC is
-  // the Letter-landscape page both Print (the @media print
-  // block in styles.css, whose custom properties mirror
-  // these values) and Download PDF produce, in physical
-  // points. tests/app-print-spec.test.js parses the CSS
-  // mirror and this object and fails if they drift, then
-  // measures print emulation against the generated PDF.
-  // Sizes the editor states in px convert at 0.75pt per px:
-  // the 30px title is 22.5pt, the 14px notes 10.5pt.
-  // Fonts: editor and print request Arial for chair labels
-  // and notes and Times New Roman for title, stand marks,
-  // podium, and legend. The PDF names standard Helvetica
-  // and Times, their metric-compatible counterparts, so
-  // families, weights, advance widths, and wrapping agree
-  // without embedding. Every role's weight is exactly 400
-  // or 700 in both renderers: title, stand, podium, and
-  // legend bold; chair labels and notes regular. Text
-  // outside WinAnsi is the one exception: the PDF embeds
-  // DejaVu Sans at the same weights and sizes, while
-  // editor and print fall back to system glyphs.
-  // Baseline offsets place PDF text where print's line
-  // boxes put it: half the leading excess plus the print
-  // face's ascent fraction (Times about 0.89em, Arial
-  // about 0.91em).
-  const PRINT_SPEC = Object.freeze({
-    pageWidthPt: 792, // US Letter landscape
-    pageHeightPt: 612,
-    marginPt: 25.2, // 0.35in on every side
-    titleSizePt: 22.5,
-    titleLeadingPt: 28.125, // 1.25em line box
-    titleMarginBottomPt: 1.5,
-    titleBaselineEm: 0.89,
-    notesSizePt: 10.5,
-    notesLeadingPt: 15.225, // 1.45em line box
-    notesMarginTopPt: 7.5,
-    notesBaselineEm: 0.91,
-    chartMaxHeightPt: 457.2, // 6.35in cap, as in print CSS
-    rowLineOpacity: 0.72,
-    // What neither renderer draws: hidden chairs, off
-    // stands and every stand target box, a disabled podium,
-    // and the legend when no stand is enabled. The print
-    // stylesheet carries the same selector list; the
-    // print-spec test holds the two equal.
-    hiddenSelectors: Object.freeze([
-      '.chair.hidden-chair',
-      '.stand-target.off',
-      '.stand-target rect',
-      '.podium.disabled',
-      '.stand-legend.no-enabled-stands'
-    ])
-  });
-  // PDF face per semantic text role, stamped on chart text
-  // at creation (data-pdf-text-role). Chair labels are
-  // Arial regular in the editor and print, so Helvetica
-  // regular here; stand marks, podium, and legend are
-  // Times New Roman bold there, so Times bold here. The
-  // title and notes follow the same pairing and are drawn
-  // by the builder, not the SVG clone.
-  const PRINT_TEXT_ROLES = Object.freeze({
-    chair: Object.freeze({ family: 'helvetica', weight: '400' }),
-    stand: Object.freeze({ family: 'times', weight: '700' }),
-    podium: Object.freeze({ family: 'times', weight: '700' }),
-    legend: Object.freeze({ family: 'times', weight: '700' }),
-    title: Object.freeze({ family: 'times', weight: '700' }),
-    notes: Object.freeze({ family: 'helvetica', weight: '400' })
-  });
-
+  // Print and Download PDF consume PRINT_SPEC and
+  // TEXT_ROLES from the top of this file. Baseline offsets
+  // in the title and notes roles place PDF text where
+  // print's line boxes put it: half the leading excess plus
+  // the face's ascent fraction. Text outside WinAnsi is
+  // the one family exception: the PDF embeds DejaVu Sans
+  // at the same weights and sizes, while editor and print
+  // fall back to system glyphs.
   // Download PDF: vendored jsPDF + svg2pdf.js (src/vendor/,
   // MIT; see LICENSE-*.txt there), loaded lazily on first use
   // so the editor itself stays light. They render the print
@@ -4295,7 +4510,7 @@
     });
     clone.querySelectorAll('*').forEach((el) => el.removeAttribute('class'));
     // Every chart text element carries its semantic role from
-    // creation; PDF fonts follow the role in PRINT_TEXT_ROLES,
+    // creation; PDF fonts follow the role in TEXT_ROLES,
     // never the screen font stack or the literal text.
     // Weight is set on the text and its tspans alike, since
     // svg2pdf.js reads the tspans.
@@ -4306,13 +4521,13 @@
       // with its baseline at the seat center, glyphs high.
       const baseline = text.getAttribute('dominant-baseline');
       if (baseline) text.setAttribute('alignment-baseline', baseline);
-      const role = PRINT_TEXT_ROLES[text.getAttribute('data-pdf-text-role')]
-        || PRINT_TEXT_ROLES.chair;
-      const pdfFamily = embedded ? 'DejaVuSans' : role.family;
+      const role = TEXT_ROLES[text.getAttribute('data-pdf-text-role')]
+        || TEXT_ROLES.chair;
+      const pdfFamily = embedded ? 'DejaVuSans' : role.pdfFamily;
       text.removeAttribute('data-pdf-text-role');
       [text, ...text.querySelectorAll('*')].forEach((el) => {
         el.setAttribute('font-family', pdfFamily);
-        el.setAttribute('font-weight', role.weight);
+        el.setAttribute('font-weight', String(role.weight));
       });
       // svg2pdf.js ignores paint-order, so the white label halo
       // would paint over the fill. Duplicate it underneath and
@@ -4385,11 +4600,11 @@
     });
     if (embedded) await pdfEmbedFonts(doc);
     const faceFor = (role) => ({
-      family: embedded ? 'DejaVuSans' : role.family,
+      family: embedded ? 'DejaVuSans' : role.pdfFamily,
       style: Number(role.weight) >= 600 ? 'bold' : 'normal'
     });
-    const titleFace = faceFor(PRINT_TEXT_ROLES.title);
-    const notesFace = faceFor(PRINT_TEXT_ROLES.notes);
+    const titleFace = faceFor(TEXT_ROLES.title);
+    const notesFace = faceFor(TEXT_ROLES.notes);
     doc.setProperties({ title: title || 'Orchestra seating chart' });
 
     doc.setFont(titleFace.family, titleFace.style);
@@ -4795,7 +5010,8 @@
     return library.entries.get(state.activeChartId)?.collab || null;
   }
   function collabLink(collab) {
-    return `${pageUrl()}#c=${collab.id}.${collab.key}`;
+    return pageUrl() + Core.formatLinkFragment(
+      { kind: Core.LINK_KIND.collab, id: collab.id, key: collab.key });
   }
 
   // Snapshot: the link is in the dialog as soon as it opens; there
@@ -4824,8 +5040,9 @@
     elements.snapshotInput.value = '';
     openDialog(elements.snapshotDialog);
     try {
-      elements.snapshotInput.value =
-        `${pageUrl()}#chart=${await encodeShareChart(source)}`;
+      elements.snapshotInput.value = pageUrl()
+        + Core.formatLinkFragment({ kind: Core.LINK_KIND.snapshot,
+          data: await encodeShareChart(source) });
       elements.snapshotInput.focus();
       elements.snapshotInput.select();
     } catch (error) {
@@ -4834,7 +5051,9 @@
     }
   }
   elements.saveLinkButton.addEventListener('click', openSnapshotDialog);
-  wireDialogClose(elements.snapshotDialog, elements.snapshotCloseButton);
+  defineDialog(elements.snapshotDialog, {
+    closeButtons: [elements.snapshotCloseButton]
+  });
   elements.snapshotCopy.addEventListener('click', () => copyLink(elements.snapshotInput, elements.snapshotCopy));
 
   // Collaboration: nothing is created on the server until Generate.
@@ -4908,7 +5127,9 @@
       showCollabLink(current ? collabLink(current) : '');
     }
   });
-  wireDialogClose(elements.collabDialog, elements.collabCloseButton);
+  defineDialog(elements.collabDialog, {
+    closeButtons: [elements.collabCloseButton]
+  });
   elements.collabCopy.addEventListener('click', () => copyLink(elements.collabInput, elements.collabCopy));
 
   // Startup link resolution (and every store request) gets a
@@ -4933,10 +5154,10 @@
   }
 
   async function importChartFromShareLink(hash = window.location.hash) {
-    const match = hash.match(/^#chart=([A-Za-z0-9_-]+)$/);
-    if (!match) return;
+    const link = Core.classifyLink(hash, { hashOnly: true });
+    if (link.kind !== Core.LINK_KIND.snapshot) return;
     try {
-      const text = await decodeShareChart(match[1]);
+      const text = await decodeShareChart(link.data);
       const sharedChart = chartFromShareText(text);
       if (!sharedChart) throw new Error('Share link did not contain a chart.');
       const imported = await addImportedBgrecoChart(sharedChart);
@@ -5002,11 +5223,13 @@
     elements.bgrecoUrlInput.select();
   });
 
-  elements.urlCancelButton.addEventListener('click', closeUrlImporter);
+  defineDialog(elements.urlDialog, {
+    closeButtons: [elements.urlCancelButton],
+    dismiss: closeUrlImporter
+  });
   elements.urlDialog.addEventListener('close', () => {
     if (mode === 'url') { mode = 'main'; render(); }
   });
-  closeOnBackdrop(elements.urlDialog, () => elements.urlDialog.close());
   elements.bgrecoUrlInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -5015,7 +5238,9 @@
   });
 
   elements.urlImportButton.addEventListener('click', async () => {
-    const parsed = Core.parseBgrecoChartUrl(elements.bgrecoUrlInput.value);
+    const classified = Core.classifyLink(elements.bgrecoUrlInput.value);
+    const parsed = classified.kind === Core.LINK_KIND.bgreco
+      ? classified : null;
     if (!parsed) {
       showUrlImportError(`That is not a bgreco chart URL with a ${Core.LINK_FORMAT.bgrecoIdLength}-character chart ID.`);
       elements.bgrecoUrlInput.focus();
@@ -5129,15 +5354,14 @@
       new Uint8Array(Core.LINK_FORMAT.libraryCodeBytes)));
   }
 
+  // Library-code extraction is the classifier's job; this
+  // stays as the named question every storage validator and
+  // the open dialog ask. A pasted collaboration or snapshot
+  // link is not a library code, however its characters
+  // happen to strip down.
   function parseLibraryCode(value) {
-    const text = String(value || '');
-    const fragment = text.match(/#library=([A-Za-z0-9_-]+)/);
-    const cleaned = (fragment ? fragment[1] : text).replace(/[^A-Za-z0-9_-]/g, '');
-    if (cleaned.length !== Core.LINK_FORMAT.libraryCodeLength) return null;
-    try {
-      return base64UrlToBytes(cleaned).length
-        === Core.LINK_FORMAT.libraryCodeBytes ? cleaned : null;
-    } catch { return null; }
+    const link = Core.classifyLink(value);
+    return link.kind === Core.LINK_KIND.library ? link.code : null;
   }
 
   async function libraryIdAndKey(code) {
@@ -5154,7 +5378,8 @@
   }
 
   function libraryLink(code) {
-    return `${pageUrl()}#library=${code}`;
+    return pageUrl() + Core.formatLinkFragment(
+      { kind: Core.LINK_KIND.library, code });
   }
 
   async function sha256Hex(text) {
@@ -5235,12 +5460,27 @@
         || !Core.LINK_PATTERNS.collabKey.test(parsed.key || '')) return null;
       const chart = normalizeChart(parsed.chart);
       if (!chart) return null;
+      // A collaboration chart's identity is its link ID:
+      // the chart object carries shared-<id> in every tab.
+      // Sessions stored before that was true at first open
+      // carry a random chart ID; canonicalize chart and
+      // baseline here, once, and history rekeys on activate.
+      chart.id = sharedChartId(parsed.id);
+      let saved = typeof parsed.saved === 'string'
+        ? parsed.saved : null;
+      if (saved) {
+        try {
+          const baseline = JSON.parse(saved);
+          baseline.id = chart.id;
+          saved = JSON.stringify(baseline);
+        } catch { /* keep the stored baseline as it stands */ }
+      }
       return {
         id: parsed.id,
         key: parsed.key,
         baseUpdatedAt: parsed.baseUpdatedAt || null,
         chart,
-        saved: typeof parsed.saved === 'string' ? parsed.saved : null,
+        saved,
         history: parsed.history || null,
         pendingShared: Boolean(parsed.pendingShared)
       };
@@ -5788,7 +6028,7 @@
       };
       try {
         const { payload, chart } = await fetchCollabChart(
-          item.id, item.key, sharedChartId(item.id));
+          item.id, item.key);
         if (chart) {
           entry.chart = chart;
           entry.title = chart.title || entry.title;
@@ -5973,7 +6213,12 @@
     }), { direct });
     return true;
   }
-  async function fetchCollabChart(id, key, chartId) {
+  // Fetching a collaboration chart always lands it under
+  // its stable shared-<id> identity unless a caller names
+  // a different document (the owner's library chart is a
+  // separate document with its own ID).
+  async function fetchCollabChart(id, key,
+    chartId = sharedChartId(id)) {
     const payload = await storeRequest('collab', id, 'GET');
     const chart = await chartFromCollabPayload(payload, key, chartId);
     if (!chart) throw new Error('Collaboration link did not contain a chart.');
@@ -6013,7 +6258,7 @@
     let fetchedChart;
     try {
       ({ payload, chart: fetchedChart } = await fetchCollabChart(
-        entry.id, entry.key, sharedChartId(entry.id)));
+        entry.id, entry.key));
     } catch (error) {
       if (isGone(error)) {
         entry.dead = true;
@@ -6203,13 +6448,12 @@
       && elements.libraryDialog.open) closeLibraryDialog();
     settleDestinationChoice(selected.value);
   });
-  elements.destinationCancelButton.addEventListener('click',
-    () => settleDestinationChoice(null));
-  wireDialogClose(elements.destinationDialog,
-    elements.destinationCloseButton,
-    () => settleDestinationChoice(null));
-  elements.destinationDialog.addEventListener('cancel',
-    () => settleDestinationChoice(null));
+  defineDialog(elements.destinationDialog, {
+    closeButtons: [elements.destinationCloseButton,
+      elements.destinationCancelButton],
+    dismiss: () => settleDestinationChoice(null),
+    escape: 'dismiss'
+  });
 
   // A chart waiting for the create-library dialog to finish
   // its destination: a make-copy copy, or an import that chose
@@ -6378,13 +6622,13 @@
     openDialog(elements.removeSharedDialog);
     elements.removeSharedCancelButton.focus();
   }
-  const closeRemoveShared = () => {
-    if (!removeSharedBusy) closeDialog(elements.removeSharedDialog);
-  };
-  elements.removeSharedCancelButton.addEventListener(
-    'click', closeRemoveShared);
-  wireDialogClose(elements.removeSharedDialog,
-    elements.removeSharedCloseButton, closeRemoveShared);
+  defineDialog(elements.removeSharedDialog, {
+    closeButtons: [elements.removeSharedCloseButton,
+      elements.removeSharedCancelButton],
+    busyWhen: () => removeSharedBusy
+    // Esc stays 'native' as before: it can close this
+    // dialog mid-removal, unlike the other busy dialogs.
+  });
   elements.removeSharedCopyButton.addEventListener('click', () =>
     copyLink(elements.removeSharedLinkInput,
       elements.removeSharedCopyButton));
@@ -6442,8 +6686,8 @@
     }
     showToast(`Removed “${entry.title}” from Shared with me.`);
   });
-  elements.rememberSharedDialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
+  defineDialog(elements.rememberSharedDialog, {
+    escape: 'must-answer', backdrop: false
   });
   elements.rememberSharedDoneButton.addEventListener('click', () => {
     sharedKeep = elements.rememberSharedCheckbox.checked;
@@ -6451,10 +6695,10 @@
     closeDialog(elements.rememberSharedDialog);
     render();
   });
-  wireDialogClose(elements.sharedAddedDialog,
-    elements.sharedAddedCloseButton);
-  elements.sharedAddedDoneButton.addEventListener('click', () =>
-    closeDialog(elements.sharedAddedDialog));
+  defineDialog(elements.sharedAddedDialog, {
+    closeButtons: [elements.sharedAddedCloseButton,
+      elements.sharedAddedDoneButton]
+  });
   elements.sharedRemoveButton.addEventListener('click', () => {
     const entry = sharedEntries.get(browsedSharedId);
     if (entry) openRemoveSharedDialog(entry);
@@ -8993,8 +9237,7 @@
 
   async function openCollabChart(id, keyValue, { settle = true } = {}) {
     const existing = sharedEntries.get(id);
-    const { payload, chart } = await fetchCollabChart(
-      id, keyValue, existing ? sharedChartId(id) : undefined);
+    const { payload, chart } = await fetchCollabChart(id, keyValue);
     // Unsaved work saved in the collection survives reopening
     // the link: the fetched version becomes the baseline only
     // when the local copy is clean.
@@ -9823,8 +10066,11 @@
     loadLibraryToken += 1; // an open still fetching must not switch after cancel
     closeDialog(elements.loadLibraryDialog);
   };
-  wireDialogClose(elements.loadLibraryDialog, elements.loadLibraryCloseButton, cancelLoadLibrary);
-  elements.loadLibraryDialog.addEventListener('cancel', cancelLoadLibrary);
+  defineDialog(elements.loadLibraryDialog, {
+    closeButtons: [elements.loadLibraryCloseButton],
+    dismiss: cancelLoadLibrary,
+    escape: 'dismiss'
+  });
   // Cancelling the create dialog drops a pending copy/import
   // chart waiting on it, so it cannot land in a library
   // created later for another reason.
@@ -9832,19 +10078,26 @@
     clearPendingLibraryChart();
     closeDialog(elements.saveLibraryDialog);
   };
-  wireDialogClose(elements.saveLibraryDialog,
-    elements.saveLibraryCloseButton, cancelSaveLibrary);
-  elements.saveLibraryDialog.addEventListener('cancel',
-    () => clearPendingLibraryChart());
-  wireDialogClose(elements.manageLibraryDialog, elements.manageLibraryCloseButton);
-  wireDialogClose(elements.shareLibraryDialog, elements.shareLibraryCloseButton);
-  wireDialogClose(elements.bookmarkDialog, elements.bookmarkCloseButton,
-    () => {
+  defineDialog(elements.saveLibraryDialog, {
+    closeButtons: [elements.saveLibraryCloseButton],
+    dismiss: cancelSaveLibrary,
+    escape: 'dismiss'
+  });
+  defineDialog(elements.manageLibraryDialog, {
+    closeButtons: [elements.manageLibraryCloseButton]
+  });
+  defineDialog(elements.shareLibraryDialog, {
+    closeButtons: [elements.shareLibraryCloseButton]
+  });
+  defineDialog(elements.bookmarkDialog, {
+    closeButtons: [elements.bookmarkCloseButton],
+    dismiss: () => {
       closeDialog(elements.bookmarkDialog);
       if (appMode === 'library' && !activeChart()) {
         elements.emptyNewChartButton.focus();
       }
-    });
+    }
+  });
   elements.libraryBookmarkSavedCheckbox.addEventListener('change', () => {
     elements.libraryBookmarkDoneButton.disabled = !elements.libraryBookmarkSavedCheckbox.checked;
   });
@@ -9872,10 +10125,10 @@
     }
   });
 
-  // Must-answer: Esc (the dialog 'cancel' event) and backdrop
-  // clicks do not dismiss it; Done applies the checkbox.
-  elements.rememberLibraryDialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
+  // Must-answer: Esc and backdrop clicks do not dismiss
+  // it; Done applies the checkbox.
+  defineDialog(elements.rememberLibraryDialog, {
+    escape: 'must-answer', backdrop: false
   });
   elements.rememberLibraryDoneButton.addEventListener('click', () => {
     const queued = queuedSharedPopup;
@@ -9895,10 +10148,10 @@
   // an unknown link adds it to the account, and this notice
   // only reports that. Unlike the remember popup it is
   // freely dismissable (×, Done, Esc, or backdrop).
-  wireDialogClose(elements.libraryAddedDialog,
-    elements.libraryAddedCloseButton);
-  elements.libraryAddedDoneButton.addEventListener('click', () =>
-    closeDialog(elements.libraryAddedDialog));
+  defineDialog(elements.libraryAddedDialog, {
+    closeButtons: [elements.libraryAddedCloseButton,
+      elements.libraryAddedDoneButton]
+  });
   function showRememberLibraryPopup() {
     elements.rememberLibraryText.textContent =
       `You opened “${library.name}” from its magic link. `
@@ -10531,21 +10784,16 @@
     if (signOutBusy) return;
     continueUnsavedGate();
   });
-  const closeUnsavedGate = () => {
-    if (!signOutBusy) closeDialog(elements.unsavedSignOutDialog);
-  };
-  elements.unsavedSignOutCancelButton.addEventListener('click', closeUnsavedGate);
-  closeOnBackdrop(elements.unsavedSignOutDialog, closeUnsavedGate);
-  elements.unsavedSignOutDialog.addEventListener('cancel', (event) => {
-    if (signOutBusy) event.preventDefault();
+  defineDialog(elements.unsavedSignOutDialog, {
+    closeButtons: [elements.unsavedSignOutCancelButton],
+    busyWhen: () => signOutBusy,
+    escape: 'busy-guard'
   });
-  wireDialogClose(elements.signOutDialog, elements.signOutCloseButton,
-    () => { if (!signOutBusy) closeDialog(elements.signOutDialog); });
-  elements.signOutDialog.addEventListener('cancel', (event) => {
-    if (signOutBusy) event.preventDefault();
-  });
-  elements.signOutCancelButton.addEventListener('click', () => {
-    if (!signOutBusy) closeDialog(elements.signOutDialog);
+  defineDialog(elements.signOutDialog, {
+    closeButtons: [elements.signOutCloseButton,
+      elements.signOutCancelButton],
+    busyWhen: () => signOutBusy,
+    escape: 'busy-guard'
   });
   elements.signOutConfirmButton.addEventListener('click', async () => {
     elements.signOutConfirmButton.disabled = true;
@@ -10608,19 +10856,13 @@
       openRemoveAccountLibraryDialog(record);
     }
   }
-  const closeRemoveAccountLibrary = () => {
-    if (!removeAccountLibraryBusy) {
-      closeDialog(elements.removeAccountLibraryDialog);
-    }
-  };
   elements.libraryRemoveAccountButton.addEventListener(
     'click', startRemoveAccountLibrary);
-  wireDialogClose(elements.removeAccountLibraryDialog,
-    elements.removeAccountLibraryCloseButton, closeRemoveAccountLibrary);
-  elements.removeAccountLibraryCancelButton.addEventListener(
-    'click', closeRemoveAccountLibrary);
-  elements.removeAccountLibraryDialog.addEventListener('cancel', (event) => {
-    if (removeAccountLibraryBusy) event.preventDefault();
+  defineDialog(elements.removeAccountLibraryDialog, {
+    closeButtons: [elements.removeAccountLibraryCloseButton,
+      elements.removeAccountLibraryCancelButton],
+    busyWhen: () => removeAccountLibraryBusy,
+    escape: 'busy-guard'
   });
   elements.removeAccountLibraryCopyButton.addEventListener('click', () =>
     copyLink(elements.removeAccountLibraryLinkInput,
@@ -10744,12 +10986,11 @@
     openSignOutDialog();
   };
   elements.deleteAccountButton.addEventListener('click', openDeleteAccountDialog);
-  wireDialogClose(elements.deleteAccountDialog,
-    elements.deleteAccountCloseButton, backToSignOut);
-  elements.deleteAccountCancelButton.addEventListener('click', backToSignOut);
-  elements.deleteAccountDialog.addEventListener('cancel', (event) => {
-    event.preventDefault();
-    backToSignOut();
+  defineDialog(elements.deleteAccountDialog, {
+    closeButtons: [elements.deleteAccountCloseButton,
+      elements.deleteAccountCancelButton],
+    dismiss: backToSignOut,
+    escape: 'dismiss-prevent'
   });
   elements.deleteAccountLibrariesCheckbox.addEventListener('change',
     renderDeleteAccountDialog);
@@ -10852,8 +11093,9 @@
   // library, create one, or export a data file.
   function wirePreserveDialog(dialog, buttons) {
     const close = () => closeDialog(dialog);
-    wireDialogClose(dialog, buttons.close, close);
-    buttons.keep.addEventListener('click', close);
+    defineDialog(dialog, {
+      closeButtons: [buttons.close, buttons.keep]
+    });
     buttons.open.addEventListener('click', () => {
       close();
       pendingSaveAfterOpen = true;
@@ -10928,20 +11170,10 @@
   // already on the app (a fragment-only navigation, which
   // does not reload the page): library, sharing, and
   // snapshot links all open the same way either way.
-  function parseHashLink(hash) {
-    return {
-      libraryMatch: hash.match(/^#library=([A-Za-z0-9_-]+)$/),
-      collabMatch: hash.match(new RegExp(
-        `^#c=([A-Za-z0-9]{${Core.LINK_FORMAT.collabIdLength}})`
-        + `\.([A-Za-z0-9_-]{${Core.LINK_FORMAT.collabKeyLength}})$`)),
-      shareMatch: /^#chart=[A-Za-z0-9_-]+$/.test(hash)
-    };
-  }
   async function handleHashLink(hash, { startup = false,
     storedCollab = null } = {}) {
-    const { libraryMatch, collabMatch, shareMatch } =
-      parseHashLink(hash);
-    if (!libraryMatch && !collabMatch && !shareMatch) return false;
+    const link = Core.classifyLink(hash, { hashOnly: true });
+    if (link.kind === Core.LINK_KIND.unknown) return false;
     if (!startup) {
       if (tabSyncBusy() || document.querySelector('dialog[open]')) {
         pendingHashLink = hash;
@@ -10949,13 +11181,15 @@
         showToast('That link will open when you finish here.');
         return true;
       }
-      if (collabMatch && appMode === 'collab' && collabSession
-        && collabSession.id === collabMatch[1]) {
+      if (link.kind === Core.LINK_KIND.collab
+        && appMode === 'collab' && collabSession
+        && collabSession.id === link.id) {
         window.history.replaceState(null, '', pageUrl());
         showToast('That shared chart is already open.');
         return true;
       }
-      if (appMode === 'guest' && isDirty() && collabMatch) {
+      if (appMode === 'guest' && isDirty()
+        && link.kind === Core.LINK_KIND.collab) {
         const choice = await confirmAction(
           'Open the shared chart? Your unsaved guest chart will be replaced.',
           { confirmLabel: 'Open shared chart' });
@@ -10970,8 +11204,8 @@
       if (appMode === 'library') writeLibraryCache();
       if (sharedEntries.size) writeSharedCollection();
     }
-    if (libraryMatch) {
-      const code = parseLibraryCode(libraryMatch[1]);
+    if (link.kind === Core.LINK_KIND.library) {
+      const code = link.code;
       window.history.replaceState(null, '', pageUrl());
       if (!code) {
         elements.startupLoading.hidden = true;
@@ -11044,10 +11278,10 @@
       return true;
     }
 
-    if (collabMatch) {
+    if (link.kind === Core.LINK_KIND.collab) {
       window.history.replaceState(null, '', pageUrl());
       try {
-        await openCollabChart(collabMatch[1], collabMatch[2],
+        await openCollabChart(link.id, link.key,
           { settle: false });
         // Restore sign-in first, so a signed-in open is added
         // to the account (with its notice) and a signed-out
@@ -11069,17 +11303,19 @@
       }
       return true;
     }
-  if (shareMatch) {
-    await importChartFromShareLink(hash);
-    return true;
-  }
-  return false;
+    if (link.kind === Core.LINK_KIND.snapshot) {
+      await importChartFromShareLink(hash);
+      return true;
+    }
+    return false;
   }
 
   async function initStorage() {
     const hash = window.location.hash;
-    const { libraryMatch, collabMatch, shareMatch } =
-      parseHashLink(hash);
+    const link = Core.classifyLink(hash, { hashOnly: true });
+    const isLibraryLink = link.kind === Core.LINK_KIND.library;
+    const isCollabLink = link.kind === Core.LINK_KIND.collab;
+    const isSnapshotLink = link.kind === Core.LINK_KIND.snapshot;
     const authMatch = /^#access_token=/.test(hash);
 
     // An explicit link in the address wins over a stored
@@ -11093,9 +11329,9 @@
     // library and a Shared with me collection.
     const authPendingCollab = authMatch && storedCollab
       && storedCollab.pendingShared ? storedCollab : null;
-    if (storedCollab && (libraryMatch || shareMatch
+    if (storedCollab && (isLibraryLink || isSnapshotLink
       || (authMatch && !authPendingCollab))) clearCollabSession();
-    const restoreCollab = storedCollab && !libraryMatch && !collabMatch && !shareMatch && !authMatch
+    const restoreCollab = storedCollab && !isLibraryLink && !isCollabLink && !isSnapshotLink && !authMatch
       ? storedCollab : null;
 
     // The guest chart loads first so opening a library can merge it.
@@ -11104,7 +11340,7 @@
     libraries = cachedLibraries.records;
     loadSharedCache();
     cacheBase = new Map([...libraries].map(([code, record]) => [code, JSON.stringify(record)]));
-    if (libraries.size && !libraryMatch && !collabMatch && !restoreCollab
+    if (libraries.size && !isLibraryLink && !isCollabLink && !restoreCollab
       && !authPendingCollab) {
       // A reloaded tab reopens its own library/chart; a fresh
       // tab has no stored selection and opens the last one
@@ -11162,8 +11398,8 @@
     // exception: the library on screen is its real destination.
     // Stored collaboration and kept-library states above render
     // immediately, and a plain guest visit never sees loading.
-    const linkPending = Boolean(libraryMatch || collabMatch || authMatch
-      || (shareMatch && appMode !== 'library'));
+    const linkPending = Boolean(isLibraryLink || isCollabLink || authMatch
+      || (isSnapshotLink && appMode !== 'library'));
     // Show Sign out immediately when a session is stored; the
     // account merge itself runs after the main startup flow.
     if (!authMatch) loadIdentitySession();
@@ -11188,7 +11424,7 @@
       return;
     }
 
-    if (libraryMatch || collabMatch) {
+    if (isLibraryLink || isCollabLink) {
       await handleHashLink(hash, { startup: true, storedCollab });
       return;
     }
