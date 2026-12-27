@@ -7,7 +7,8 @@
 import { getStore } from '@netlify/blobs';
 import {
   COLLAB_ID_PATTERN, LIBRARY_ID_PATTERN, OWNER_HASH_PATTERN,
-  categoryFor, json, randomId, rateLimited, seatingStore
+  categoryFor, deleteVerified, json, randomId, rateLimited,
+  readJsonBody, seatingStore, setVerified, sha256Hex
 } from './lib/shared.mjs';
 
 // Encrypted-payload ceilings in base64url characters: a
@@ -33,27 +34,6 @@ function validPayload(payload, limit) {
     && typeof payload.data === 'string' && payload.data.length <= limit;
 }
 
-async function sha256Hex(text) {
-  const digest = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  );
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-// Some @netlify/blobs versions resolve setJSON to undefined instead of
-// { modified, etag }; verify by reading back in that case. Returns
-// true only when the value is known to be stored: false when
-// onlyIfNew refused it, and false when the read-back does not show
-// it, so a silently lost write is never reported as success.
-async function setVerified(store, key, value, options) {
-  const result = await store.setJSON(key, value, options);
-  if (result && typeof result.modified === 'boolean') return result.modified;
-  const stored = await store.get(key, { type: 'json' });
-  return Boolean(stored && stored.data === value.data && stored.iv === value.iv
-    && stored.updatedAt === value.updatedAt
-    && stored.deleted === value.deleted);
-}
-
 export default async (request, context) => {
   const limited = rateLimited(request, context, categoryFor(request.method));
   if (limited) return limited;
@@ -70,10 +50,8 @@ export default async (request, context) => {
   // owner secret hash is attached before anyone can write to it.
   if (request.method === 'POST') {
     if (kind !== 'collab') return json({ error: 'method not allowed' }, 405);
-    const text = await request.text();
-    if (text.length > limit) return json({ error: 'too large' }, 413);
-    let body;
-    try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
+    const { body, response } = await readJsonBody(request, { limit });
+    if (response) return response;
     if (!validPayload(body && body.payload, limit)
       || !OWNER_HASH_PATTERN.test(body.ownerHash || '')) {
       return json({ error: 'bad payload' }, 400);
@@ -82,7 +60,7 @@ export default async (request, context) => {
       const id = randomId();
       const stored = await setVerified(
         store, `collab/${id}`, { ...body.payload, ownerHash: body.ownerHash },
-        { onlyIfNew: true }
+        { options: { onlyIfNew: true } }
       );
       if (stored) return json({ id });
     }
@@ -101,10 +79,8 @@ export default async (request, context) => {
   }
 
   if (request.method === 'PUT') {
-    const text = await request.text();
-    if (text.length > limit) return json({ error: 'too large' }, 413);
-    let body;
-    try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
+    const { body, response } = await readJsonBody(request, { limit });
+    if (response) return response;
     if (!validPayload(body && body.payload, limit)) {
       return json({ error: 'bad payload' }, 400);
     }
@@ -148,20 +124,14 @@ export default async (request, context) => {
       }
       return json({ ok: true });
     }
-    let body;
-    try { body = JSON.parse(await request.text()); } catch { body = null; }
+    const { body } = await readJsonBody(request, { invalidBody: null });
     const existing = await store.get(key, { type: 'json' });
     if (!existing) return json({ error: 'not found' }, 404);
     const secret = body && typeof body.ownerSecret === 'string' ? body.ownerSecret : '';
     if (!secret || await sha256Hex(secret) !== existing.ownerHash) {
       return json({ error: 'forbidden' }, 403);
     }
-    await store.delete(key);
-    // delete resolves void whether or not the object went away,
-    // so read back (the store is strongly consistent): a lost
-    // delete reported as success would leave the collaboration
-    // link live after its owner was told sharing stopped.
-    if (await store.get(key, { type: 'json' })) {
+    if (!await deleteVerified(store, key)) {
       return json({ error: 'could not delete' }, 503);
     }
     return json({ ok: true });

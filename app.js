@@ -1599,14 +1599,15 @@
           ? `Signed in as ${identityUser.email}` : '';
     }
     if (appMode === 'collab') {
-      // In place of Share: plain Copy sharing link, never
-      // the yellow shared-access treatment.
+      // In place of Share access: the sharing link itself,
+      // never the yellow shared-access treatment. It opens
+      // the collaborator form of the Share access dialog.
       elements.getCollabLinkButton.disabled = false;
-      elements.getCollabLinkLabel.textContent = 'Copy sharing link';
+      elements.getCollabLinkLabel.textContent = 'Sharing link…';
       elements.getCollabLinkButton.classList.remove('shared-active');
       elements.getCollabLinkButton.classList.add('people-active');
       elements.getCollabLinkButton.setAttribute('aria-label',
-        'Copy sharing link. Everyone with the link can edit.');
+        'Sharing link… Everyone with the link can edit.');
     } else {
       const shared = appMode === 'library' && !dead
         && library.entries.get(state.activeChartId)?.collab;
@@ -3379,19 +3380,21 @@
       if (next) onMove(next);
     });
   }
-  panelArrowKeys(elements.libraryList, (row) => {
+  // The library list and Shared with me are one arrow-key
+  // sequence, so the row landed on may live in the other
+  // list: restore focus in whichever list holds the
+  // selected row, or arrowing across the boundary would
+  // leave focus on the row just left.
+  const browseCollectionRow = (row) => {
     browsedLibraryCode = row.dataset.libraryCode;
     browsedChartId = null;
     renderLibraryPanel();
-    focusSelectedRow(elements.libraryList, '.library-file.selected');
-  });
-  panelArrowKeys(elements.sharedLibraryArea, (row) => {
-    browsedLibraryCode = row.dataset.libraryCode;
-    browsedChartId = null;
-    renderLibraryPanel();
-    focusSelectedRow(elements.sharedLibraryArea,
-      '.library-file.selected');
-  });
+    focusSelectedRow(row.dataset.libraryCode === SHARED_BROWSED
+      ? elements.sharedLibraryArea : elements.libraryList,
+    '.library-file.selected');
+  };
+  panelArrowKeys(elements.libraryList, browseCollectionRow);
+  panelArrowKeys(elements.sharedLibraryArea, browseCollectionRow);
   panelArrowKeys(elements.chartLibrary, (row) => {
     // Arrows move the focus/Duplicate/Delete target only;
     // Enter (like a click) opens the chart, panel open.
@@ -5114,42 +5117,39 @@
 
   // Collaboration: nothing is created on the server until Generate.
   // An already-shared chart shows its link and Stop sharing instead.
-  function showCollabLink(link) {
+  // A collaborator (in collab mode) gets the same dialog in
+  // its read-only form: the link, selected, with Copy, and
+  // no Generate or Stop sharing -- those are the owner's.
+  function showCollabLink(link, collaborator = false) {
     elements.collabInput.value = link || '';
     elements.collabRow.hidden = !link;
-    elements.collabGenerate.hidden = Boolean(link);
+    elements.collabGenerate.hidden = Boolean(link) || collaborator;
     if (!link) elements.collabGenerate.disabled = false;
-    elements.collabStopButton.hidden = !activeCollabEntry();
+    elements.collabStopButton.hidden = collaborator
+      || !activeCollabEntry();
   }
   function openCollabDialog() {
     resetCopyButtons(elements.collabDialog);
     elements.collabNote.textContent = '';
+    const collaborator = appMode === 'collab' && Boolean(collabSession);
+    elements.collabDialogTitle.textContent = collaborator
+      ? 'Sharing link' : 'Share access';
+    elements.collabHint.textContent = collaborator
+      ? 'Everyone with the link can edit.'
+      : 'Anyone with this link can edit the live chart. '
+        + 'Changes are saved in your library and visible to '
+        + 'everyone with the link.';
     const existing = activeCollabEntry();
-    showCollabLink(existing ? collabLink(existing) : '');
+    showCollabLink(collaborator
+      ? collabLink(collabSession)
+      : existing ? collabLink(existing) : '', collaborator);
     openDialog(elements.collabDialog);
-  }
-  elements.getCollabLinkButton.addEventListener('click', async () => {
-    if (appMode === 'collab' && collabSession) {
-      const button = elements.getCollabLinkButton;
-      const label = elements.getCollabLinkLabel;
-      if (!button.dataset.copyLabel) {
-        button.dataset.copyLabel = label.textContent;
-      }
-      try {
-        await navigator.clipboard.writeText(collabLink(collabSession));
-        label.textContent = '✓ Copied';
-        window.clearTimeout(copyTimers.get(button));
-        copyTimers.set(button, window.setTimeout(() => {
-          label.textContent = button.dataset.copyLabel;
-          delete button.dataset.copyLabel;
-        }, COPY_FEEDBACK_MS));
-      } catch {
-        showToast('Copy failed; the sharing link could not be copied.');
-      }
-      return;
+    if (collaborator) {
+      elements.collabInput.focus();
+      elements.collabInput.select();
     }
-    openCollabDialog();
-  });
+  }
+  elements.getCollabLinkButton.addEventListener('click', openCollabDialog);
   elements.collabGenerate.addEventListener('click', async () => {
     elements.collabGenerate.disabled = true;
     elements.collabNote.textContent = 'Creating collaboration link…';

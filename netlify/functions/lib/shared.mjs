@@ -26,17 +26,95 @@ export const OWNER_HASH_PATTERN = /^[0-9a-f]{64}$/;
 export const BGRECO_ID_PATTERN = /^[0-9a-f]{32}$/i;
 export const COLLAB_ID_LENGTH = 10;
 
-export function json(body, status = 200) {
+export function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    headers: {
+      'content-type': 'application/json', 'cache-control': 'no-store',
+      ...headers
+    }
   });
 }
 
+export async function sha256Hex(text) {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  );
+  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export const byteLength = (text) => new TextEncoder().encode(text).length;
+
+// Read a JSON request body under a size cap. The cap's unit is
+// the caller's: the encrypted-payload limits count characters
+// (base64url text, where characters and bytes agree), while
+// the remembering limit counts UTF-8 bytes, so measure names
+// the unit instead of silently picking one. Returns { body },
+// or { response } with the refusal to send. A caller that
+// treats an unreadable body as a value of its own (the
+// collaboration delete reads an optional owner secret) passes
+// invalidBody; the size cap still applies when one is given.
+export async function readJsonBody(request, {
+  limit, measure = 'characters', tooLargeError = 'too large', ...rest
+} = {}) {
+  const text = await request.text();
+  const size = measure === 'bytes' ? byteLength(text) : text.length;
+  if (limit !== undefined && size > limit) {
+    return { response: json({ error: tooLargeError }, 413) };
+  }
+  try {
+    return { body: JSON.parse(text) };
+  } catch {
+    if (Object.hasOwn(rest, 'invalidBody')) return { body: rest.invalidBody };
+    return { response: json({ error: 'bad json' }, 400) };
+  }
+}
+
+// Some @netlify/blobs versions resolve setJSON to undefined
+// instead of { modified, etag }; verify by reading back in
+// that case. Returns true only when the value is known to be
+// stored: false when onlyIfNew refused it, and false when the
+// read-back does not match, so a silently lost write is never
+// reported as success. The default match compares the
+// encrypted-payload fields; a caller whose stored form is
+// normalized on read passes its own comparison.
+export async function setVerified(store, key, value, { options, matches } = {}) {
+  const result = await store.setJSON(key, value, options);
+  if (result && typeof result.modified === 'boolean') return result.modified;
+  const stored = await store.get(key, { type: 'json' });
+  if (!stored) return false;
+  if (matches) return matches(stored, value);
+  return stored.data === value.data && stored.iv === value.iv
+    && stored.updatedAt === value.updatedAt
+    && stored.deleted === value.deleted;
+}
+
+// delete resolves void whether or not the object went away,
+// so read back (the store is strongly consistent): a lost
+// delete reported as success would leave a link live after
+// its owner was told it is gone.
+export async function deleteVerified(store, key) {
+  await store.delete(key);
+  return !(await store.get(key, { type: 'json' }));
+}
+
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+// Rejection sampling: 256 is not a multiple of 62, so a plain
+// byte % 62 would favour the first eight characters. Bytes
+// at or above the largest multiple of 62 that fits in a byte
+// are discarded and redrawn, keeping every character equally
+// likely.
+const ID_BYTE_LIMIT = 256 - (256 % ALPHABET.length);
 export function randomId() {
-  const bytes = crypto.getRandomValues(new Uint8Array(COLLAB_ID_LENGTH));
-  return [...bytes].map((byte) => ALPHABET[byte % ALPHABET.length]).join('');
+  let id = '';
+  while (id.length < COLLAB_ID_LENGTH) {
+    const bytes = crypto.getRandomValues(
+      new Uint8Array(COLLAB_ID_LENGTH - id.length));
+    for (const byte of bytes) {
+      if (byte < ID_BYTE_LIMIT) id += ALPHABET[byte % ALPHABET.length];
+    }
+  }
+  return id;
 }
 
 // Per-instance fixed-window rate limits, keyed by a hash of the
@@ -70,11 +148,16 @@ export function rateLimited(request, context, category) {
   entry.count += 1;
   if (entry.count <= RATE_LIMITS[category]) return null;
   const retryAfter = Math.max(1, Math.ceil(((windowStart + 1) * 3600000 - now) / 1000));
-  return new Response(JSON.stringify({ error: 'rate limited', retryAfter }), {
-    status: 429,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': String(retryAfter) }
-  });
+  return json({ error: 'rate limited', retryAfter }, 429,
+    { 'retry-after': String(retryAfter) });
 }
-export function categoryFor(method) {
-  return method === 'POST' ? 'create' : method === 'GET' ? 'read' : 'write';
+// The POST category is the caller's: seating-store POST
+// allocates a collaboration object (create), while
+// seating-account POST only merges remembered links into
+// the caller's own record (write), so a signed-in user
+// syncing from several devices is not held to the
+// allocation ceiling.
+export function categoryFor(method, postCategory = 'create') {
+  return method === 'POST' ? postCategory
+    : method === 'GET' ? 'read' : 'write';
 }

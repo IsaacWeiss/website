@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
   <title>bgreco-style Band/Orchestra Seating Chart</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <!-- Icon symbols, referenced by <use> wherever the
        Google or people icon appears. -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <svg class="icon-symbols" width="0" height="0" aria-hidden="true" focusable="false">
     <symbol id="google-icon-symbol" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.1 3.7-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.2 1.2-3.2 0-5.9-2.1-6.8-5L1.3 17.3C3.3 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.4c-.2-.7-.4-1.5-.4-2.4s.1-1.7.4-2.4L1.3 6.7C.5 8.3 0 10.1 0 12s.5 3.7 1.3 5.3l3.9-2.9z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.7 1.3 6.7l3.9 2.9c.9-2.8 3.6-4.9 6.8-4.9z"/></symbol>
     <symbol id="people-icon-symbol" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
   </svg>
@@ -243,13 +243,13 @@
           <span id="chart-library-count"></span>
         </div>
         <div id="chart-library" class="chart-library" role="listbox" aria-label="Charts"></div>
-        <div class="library-dialog-actions" id="library-chart-actions">
+        <div class="dialog-actions" id="library-chart-actions">
           <button id="new-chart-button" type="button">New</button>
           <button id="duplicate-chart-button" type="button">Duplicate</button>
           <button id="copy-to-library-button" type="button">Copy to another library…</button>
           <button id="delete-chart-button" type="button">Delete…</button>
         </div>
-        <div class="library-dialog-actions" id="shared-chart-actions" hidden>
+        <div class="dialog-actions" id="shared-chart-actions" hidden>
           <button id="shared-remove-button" type="button">Remove…</button>
         </div>
       </section>
@@ -270,7 +270,7 @@
   <dialog id="collab-dialog" class="share-dialog" aria-labelledby="collab-dialog-title">
     <button id="collab-close-button" class="dialog-close" type="button" aria-label="Close">×</button>
     <h2 id="collab-dialog-title">Share access</h2>
-    <p class="hint">Anyone with this link can edit the live chart. Changes are saved in your library and visible to everyone with the link.</p>
+    <p class="hint" id="collab-hint">Anyone with this link can edit the live chart. Changes are saved in your library and visible to everyone with the link.</p>
     <button id="collab-generate" type="button">Generate link</button>
     <div class="share-link-row" id="collab-row" hidden>
       <input id="collab-input" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Access link">
@@ -283,8 +283,8 @@
   <dialog id="file-dialog" class="confirm-dialog file-dialog" aria-labelledby="file-dialog-title">
     <h2 id="file-dialog-title"></h2>
     <p id="file-dialog-text"></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="file-cancel-button" type="button">Cancel</button>
       <button id="file-action-button" type="button"></button>
     </div>
@@ -292,8 +292,8 @@
 
   <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-dialog-message">
     <p id="confirm-dialog-message"></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="confirm-cancel-button" type="button">Cancel</button>
       <button id="confirm-alt-button" type="button" hidden></button>
       <button id="confirm-ok-button" type="button">OK</button>
@@ -371,7 +371,7 @@
     <p id="library-manage-error" class="inline-error" role="alert" hidden></p>
     <div class="library-manage-actions" id="library-manage-actions">
       <button id="library-remove-account-button" type="button" hidden>Remove from my Google account…</button>
-      <span class="library-dialog-spacer"></span>
+      <span class="dialog-spacer"></span>
       <button id="library-delete-button" class="danger-button" type="button">Delete library…</button>
     </div>
   </dialog>
@@ -405,8 +405,8 @@
       <button id="remove-account-library-copy-button" class="copy-button" type="button">Copy</button>
     </div>
     <p id="remove-account-library-error" class="inline-error" role="alert" hidden></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="remove-account-library-cancel-button" type="button">Cancel</button>
       <button id="remove-account-library-confirm-button" type="button">Remove</button>
     </div>
@@ -443,8 +443,8 @@
       either way.
     </p>
     <p id="sign-in-error" class="inline-error" role="alert" hidden></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="sign-in-cancel-button" type="button">Cancel</button>
       <button id="sign-in-continue-button" class="google-button" type="button"><svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#google-icon-symbol"/></svg><span>Continue to Google sign-in</span></button>
     </div>
@@ -459,8 +459,8 @@
       <button id="unsaved-sign-out-save-button" type="button">Save changes</button>
       <button id="unsaved-sign-out-anyway-button" class="danger-button" type="button">Sign out anyway</button>
     </div>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="unsaved-sign-out-cancel-button" type="button">Cancel</button>
     </div>
   </dialog>
@@ -470,7 +470,7 @@
     <h2 id="sign-out-title">Sign out?</h2>
     <div class="sign-out-actions">
       <button id="delete-account-button" class="danger-button" type="button">Delete account…</button>
-      <span class="library-dialog-spacer"></span>
+      <span class="dialog-spacer"></span>
       <button id="sign-out-cancel-button" type="button">Cancel</button>
       <button id="sign-out-confirm-button" type="button">Sign out</button>
     </div>
@@ -487,8 +487,8 @@
     <div id="delete-account-library-list" class="library-link-list" hidden></div>
     <button id="delete-account-copy-all-button" class="wide-button copy-all-button" type="button" hidden>Copy all links with names</button>
     <p id="delete-account-error" class="inline-error" role="alert" hidden></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="delete-account-cancel-button" type="button">Cancel</button>
       <button id="delete-account-confirm-button" class="danger-button" type="button">Delete account</button>
     </div>
@@ -508,8 +508,8 @@
     <button class="dialog-close" id="library-added-close-button" type="button" aria-label="Close">×</button>
     <h2 id="library-added-title">Library added</h2>
     <p class="mode-instructions" id="library-added-text"></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="library-added-done-button" type="button">Done</button>
     </div>
   </dialog>
@@ -528,8 +528,8 @@
     <button class="dialog-close" id="shared-added-close-button" type="button" aria-label="Close">×</button>
     <h2 id="shared-added-title">Shared chart added</h2>
     <p class="mode-instructions" id="shared-added-text"></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="shared-added-done-button" type="button">Done</button>
     </div>
   </dialog>
@@ -541,8 +541,8 @@
     <div id="destination-list" class="destination-list" role="radiogroup" aria-label="Destination library"></div>
     <p class="hint" id="destination-hint"></p>
     <p id="destination-error" class="inline-error" role="alert" hidden></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="destination-cancel-button" type="button">Cancel</button>
       <button id="destination-confirm-button" type="button">Make copy</button>
     </div>
@@ -557,8 +557,8 @@
       <button id="remove-shared-copy-button" class="copy-button" type="button">Copy</button>
     </div>
     <p id="remove-shared-error" class="inline-error" role="alert" hidden></p>
-    <div class="library-dialog-actions">
-      <span class="library-dialog-spacer"></span>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
       <button id="remove-shared-cancel-button" type="button">Cancel</button>
       <button id="remove-shared-confirm-button" type="button">Remove</button>
     </div>

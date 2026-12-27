@@ -31,7 +31,8 @@
 import { getStore } from '@netlify/blobs';
 import {
   COLLAB_ID_PATTERN, COLLAB_KEY_PATTERN, LIBRARY_CODE_PATTERN,
-  categoryFor, json, rateLimited, seatingStore
+  byteLength, categoryFor, deleteVerified, json, rateLimited,
+  readJsonBody, seatingStore, setVerified, sha256Hex
 } from './lib/shared.mjs';
 
 // The stored remembering payload's byte size is the sole
@@ -56,13 +57,6 @@ const SHARED_KEY_PATTERN = COLLAB_KEY_PATTERN;
 // title limit; a library name has its own shorter limit.
 const MAX_TITLE_LENGTH = 500;
 const MAX_LIBRARY_NAME_LENGTH = 200;
-
-async function sha256Hex(text) {
-  const digest = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  );
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 function cookieValue(request, name) {
   const header = request.headers.get('cookie') || '';
@@ -182,8 +176,6 @@ function sharedStateTime(entry) {
   return [entry.updatedAt, entry.removedAt].filter(Boolean).sort().pop() || '';
 }
 
-const byteLength = (text) => new TextEncoder().encode(text).length;
-
 // Fit the remembering payload inside its byte bound. The
 // only entries ever dropped to fit are shared-removal
 // tombstones, oldest first, and only under size pressure:
@@ -245,7 +237,7 @@ function fitRemembering(libraries, shared, updatedAt,
 }
 
 export default async (request, context) => {
-  const limited = rateLimited(request, context, categoryFor(request.method));
+  const limited = rateLimited(request, context, categoryFor(request.method, 'write'));
   if (limited) return limited;
   if (!['GET', 'POST', 'DELETE'].includes(request.method)) {
     return json({ error: 'method not allowed' }, 405);
@@ -271,12 +263,11 @@ export default async (request, context) => {
     return json({ user, libraries, shared });
   }
 
-  const text = await request.text();
-  if (byteLength(text) > MAX_REQUEST_BYTES) {
-    return json({ error: 'remembering storage full' }, 413);
-  }
-  let body;
-  try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
+  const { body, response } = await readJsonBody(request, {
+    limit: MAX_REQUEST_BYTES, measure: 'bytes',
+    tooLargeError: 'remembering storage full'
+  });
+  if (response) return response;
   const existingBytes = byteLength(JSON.stringify({
     version: 1,
     updatedAt: (existing && existing.updatedAt) || '',
@@ -310,8 +301,7 @@ export default async (request, context) => {
     // delete fails, say so plainly — the remembering is gone
     // but the account still exists, and a retry only has the
     // Identity step left to do.
-    await store.delete(key);
-    if (await store.get(key, { type: 'json' })) {
+    if (!await deleteVerified(store, key)) {
       return json({ error: 'could not store', rememberingDeleted: false }, 503);
     }
     try {
@@ -362,12 +352,15 @@ export default async (request, context) => {
   shared = value.shared;
   // Verify the write landed, like seating-store: the client
   // tells the user Google remembers these links on a 200.
-  const result = await store.setJSON(key, value);
-  if (!(result && typeof result.modified === 'boolean' ? result.modified
-    : await store.get(key, { type: 'json' }).then(
-      (stored) => Boolean(stored
-        && JSON.stringify(stored.libraries) === JSON.stringify(value.libraries)
-        && JSON.stringify(storedShared(stored.shared)) === JSON.stringify(value.shared))))) {
+  // The read-back comparison normalizes the stored shared
+  // list the same way a later read does, so a stored entry
+  // the reader would repair still counts as the value sent.
+  if (!await setVerified(store, key, value, {
+    matches: (stored, sent) =>
+      JSON.stringify(stored.libraries) === JSON.stringify(sent.libraries)
+      && JSON.stringify(storedShared(stored.shared))
+        === JSON.stringify(sent.shared)
+  })) {
     return json({ error: 'could not store' }, 503);
   }
   return json({ user, libraries, shared });
