@@ -2,12 +2,18 @@
   'use strict';
 
   const Core = window.SeatingChartCore;
+  const GEOMETRY = Core.GEOMETRY;
+  const LIMITS = Core.LIMITS;
   const GUEST_SESSION_KEY = 'orchestra-seating-chart:guest-session';
   const GUEST_MIRROR_KEY = 'orchestra-seating-chart:guest-mirror';
   const LIBRARIES_CACHE_KEY = 'orchestra-seating-chart:libraries-cache';
   const COLLAB_SESSION_KEY = 'orchestra-seating-chart:collab-session';
   const SHARED_CACHE_KEY = 'orchestra-seating-chart:shared-with-me';
   const TAB_SELECTION_KEY = 'orchestra-seating-chart:tab-selection';
+  // Deleted-library tombstones kept per storage file: enough
+  // that a stale tab learns of a deletion, bounded so the
+  // cache file cannot grow with every library ever deleted.
+  const DELETED_LIBRARY_TOMBSTONE_MAX = 50;
   const STORE_ENDPOINT = '/.netlify/functions/seating-store';
   const ACCOUNT_ENDPOINT = '/.netlify/functions/seating-account';
   const IDENTITY_ENDPOINT = '/.netlify/identity';
@@ -52,6 +58,7 @@
   // Copy feedback lives on the button itself: "✓ Copied" for
   // about two seconds, then back to the original label. The
   // reserved width in CSS keeps link rows from shifting.
+  const COPY_FEEDBACK_MS = 2000;
   const copyTimers = new WeakMap();
   function resetCopyButton(button) {
     if (!button) return;
@@ -75,7 +82,7 @@
     button.textContent = copiedLabel;
     window.clearTimeout(copyTimers.get(button));
     copyTimers.set(button, window.setTimeout(
-      () => resetCopyButton(button), 2000));
+      () => resetCopyButton(button), COPY_FEEDBACK_MS));
     return true;
   }
   async function copyLink(input, button) {
@@ -84,6 +91,13 @@
     if (!await copyText(button, input.value)) {
       showToast('Copy failed; the link is selected for manual copying.');
     }
+  }
+  // A stored object that is not there (404) or was deleted
+  // and tombstoned (410) is gone either way: the link it
+  // belonged to no longer works, and retrying cannot revive it.
+  function isGone(error) {
+    return Boolean(error)
+      && (error.status === 404 || error.status === 410);
   }
   function errorShower(element) {
     return (message) => {
@@ -385,7 +399,9 @@
   }
 
   function rowsFromCounts(counts) {
-    return counts.map((count) => ({ count, labels: [], labelSize: 15 }));
+    return counts.map((count) => ({
+      count, labels: [], labelSize: LIMITS.defaultLabelSize
+    }));
   }
   function blankRows() { return rowsFromCounts([0, 0, 0, 0]); }
   function defaultRows() { return rowsFromCounts([8, 12, 16, 20, 12]); }
@@ -410,7 +426,7 @@
       colorLabels: true,
       sharedStands: {},
       flip: false,
-      seatSize: 100,
+      seatSize: LIMITS.defaultSeatSize,
       podiumEnabled: false,
       podiumStand: true,
       slots: {}
@@ -456,22 +472,30 @@
   function normalizeChart(candidate) {
     if (!candidate || typeof candidate !== 'object') return null;
     const rows = Array.isArray(candidate.rows) && candidate.rows.length
-      ? candidate.rows.slice(0, 16).map((row) => ({
-          count: Core.clampInteger(row && row.count, 0, 40, 0),
-          labels: Array.isArray(row && row.labels) ? row.labels.slice(0, 200).map((label) => String(label).slice(0, 500)) : [],
-          labelSize: Number(Core.clamp(Number(row && row.labelSize) || 15, 8, 32, 15).toFixed(2))
+      ? candidate.rows.slice(0, LIMITS.maxRows).map((row) => ({
+          count: Core.clampInteger(row && row.count, 0,
+            LIMITS.maxChairsPerRow, 0),
+          labels: Array.isArray(row && row.labels)
+            ? row.labels.slice(0, LIMITS.maxLabelsPerRow)
+              .map((label) => String(label).slice(0, LIMITS.maxLabelLength))
+            : [],
+          labelSize: Number(Core.clamp(
+            Number(row && row.labelSize) || LIMITS.defaultLabelSize,
+            LIMITS.minLabelSize, LIMITS.maxLabelSize,
+            LIMITS.defaultLabelSize).toFixed(2))
         }))
       : blankRows();
 
     const validSlotKey = (key, maxColumn) => {
       if (!/^\d+:\d+$/.test(key)) return false;
       const [keyRow, keyColumn] = key.split(':').map(Number);
-      return keyRow < 16 && keyColumn < maxColumn;
+      return keyRow < LIMITS.maxRows && keyColumn < maxColumn;
     };
     const slots = {};
     if (candidate.slots && typeof candidate.slots === 'object') {
       Object.entries(candidate.slots).forEach(([key, slot]) => {
-        if (!validSlotKey(key, 40) || !slot || typeof slot !== 'object') return;
+        if (!validSlotKey(key, LIMITS.maxChairsPerRow)
+          || !slot || typeof slot !== 'object') return;
         slots[key] = {
           hidden: Boolean(slot.hidden),
           color: validColor(slot.color, Core.DEFAULT_SLOT.color),
@@ -483,8 +507,10 @@
 
     return {
       id: String(candidate.id || makeId('chart')),
-      title: String(candidate.title || '').slice(0, 500),
-      notes: String(candidate.notes || '').slice(0, 20000),
+      title: String(candidate.title || '')
+        .slice(0, LIMITS.maxTitleLength),
+      notes: String(candidate.notes || '')
+        .slice(0, LIMITS.maxNotesLength),
       rows,
       straightRows: Core.clampInteger(candidate.straightRows, 0, rows.length, 0),
       showNumbers: candidate.showNumbers !== false,
@@ -495,10 +521,12 @@
       colorLabels: candidate.colorLabels !== false,
       sharedStands: candidate.sharedStands && typeof candidate.sharedStands === 'object'
         ? Object.fromEntries(Object.entries(candidate.sharedStands)
-            .filter(([key, value]) => validSlotKey(key, 39) && value === true))
+            .filter(([key, value]) => validSlotKey(
+              key, LIMITS.maxChairsPerRow - 1) && value === true))
         : {},
       flip: Boolean(candidate.flip),
-      seatSize: Core.clampInteger(candidate.seatSize, 50, 200, 100),
+      seatSize: Core.clampInteger(candidate.seatSize,
+        LIMITS.minSeatSize, LIMITS.maxSeatSize, LIMITS.defaultSeatSize),
       podiumEnabled: candidate.podiumEnabled !== false,
       podiumStand: candidate.podiumStand !== false,
       slots
@@ -707,8 +735,12 @@
     return structuredClone(value);
   }
 
+  // Undo history is bounded so a long session cannot grow
+  // storage without limit; the size cap counts JSON
+  // characters, a close proxy for bytes that needs no
+  // encoding pass on every edit.
   const HISTORY_MAX_ENTRIES = 100;
-  const HISTORY_MAX_BYTES = 256 * 1024;
+  const HISTORY_MAX_JSON_CHARS = 256 * 1024;
   function historyStackFor(stacks, chartId) {
     if (!stacks[chartId]) stacks[chartId] = { undo: [], redo: [], rev: 0 };
     return stacks[chartId];
@@ -719,7 +751,7 @@
   }
   // Global cap across a library's per-chart stacks: oldest
   // entries (by sequence) go first, undo before redo. A single
-  // entry larger than the byte cap is kept — it is one chart.
+  // entry larger than the size cap is kept — it is one chart.
   function enforceHistoryCap(stacks) {
     const evictOldest = (kind) => {
       let oldest = null;
@@ -737,7 +769,7 @@
       if (!evictOldest('undo') && !evictOldest('redo')) break;
     }
     while (historyEntryCount(stacks) > 1
-      && JSON.stringify(stacks).length > HISTORY_MAX_BYTES) {
+      && JSON.stringify(stacks).length > HISTORY_MAX_JSON_CHARS) {
       if (!evictOldest('undo') && !evictOldest('redo')) break;
     }
     for (const [chartId, stack] of Object.entries(stacks)) {
@@ -1881,7 +1913,7 @@
       input.dataset.rowIndex = String(rowIndex);
       input.type = 'number';
       input.min = '0';
-      input.max = '40';
+      input.max = String(LIMITS.maxChairsPerRow);
       input.step = '1';
       input.value = focusedRowInput === String(rowIndex) ? focusedValue : row.count;
       input.setAttribute('aria-label', `Chairs in row ${rowIndex + 1}`);
@@ -1916,7 +1948,7 @@
       return wrapper;
     }));
 
-    elements.addRowButton.disabled = chart.rows.length >= 12;
+    elements.addRowButton.disabled = chart.rows.length >= LIMITS.maxRows;
     elements.straightValue.textContent = String(chart.straightRows);
     elements.straightMinus.disabled = chart.straightRows <= 0;
     elements.straightPlus.disabled = chart.straightRows >= chart.rows.length;
@@ -1929,8 +1961,8 @@
     elements.standsHint.hidden = !chart.showStands;
     elements.flipChart.checked = chart.flip;
     elements.seatSizeValue.textContent = `${chart.seatSize}%`;
-    elements.seatSizeMinus.disabled = chart.seatSize <= 50;
-    elements.seatSizePlus.disabled = chart.seatSize >= 200;
+    elements.seatSizeMinus.disabled = chart.seatSize <= LIMITS.minSeatSize;
+    elements.seatSizePlus.disabled = chart.seatSize >= LIMITS.maxSeatSize;
   }
 
   function renderHeader(chart) {
@@ -1945,138 +1977,583 @@
     return element;
   }
 
-  function labelPadding(chart, assignments) {
-    let paddingX = 78;
-    let paddingY = 48;
-    assignments.forEach((assignment, key) => {
-      const displayText = assignment.label || assignment.number || '';
-      if (!displayText || assignment.hidden) return;
-      const row = chart.rows[Number(key.split(':')[0])];
-      if (!row) return;
-      const fontSize = row.labelSize * chart.seatSize / 100 * 4 / 3;
-      const lines = displayText.split('%');
-      const widestLine = Math.max(...lines.map((line) => line.length));
-      paddingX = Math.max(paddingX, Math.min(190, widestLine * fontSize * 0.34 + 28));
-      paddingY = Math.max(paddingY, Math.min(120, lines.length * fontSize * 0.75 + 28));
-    });
-    return { paddingX, paddingY };
+  // Framing invariant: every frame is the union of explicit
+  // primitive extents — chair, stand, and podium rects with
+  // their strokes, row-line paths, and measured label boxes —
+  // plus a legend band reserved at the top in viewBox units.
+  // The title and notes are page layout above and below the
+  // SVG, so nothing tucks the chart under either one, and the
+  // band keeps the legend clear of the topmost content at
+  // every scale. Minimum frame sizes keep a zero or one-row
+  // chart near template scale instead of enlarging a lone
+  // podium to fill the viewport.
+  const FRAME = Object.freeze({
+    padding: 8,
+    legendFontSize: 15,
+    legendInsetX: 16,
+    legendGap: 6,
+    editorMinWidth: 900,
+    editorMinHeight: 380,
+    printMinWidth: 640,
+    printMinHeight: 320
+  });
+  // Stroke widths the stylesheet draws around each primitive;
+  // extents include half of each so containment covers the
+  // ink, not just the geometry.
+  const STROKE = Object.freeze({
+    chair: 2, rowLine: 2, podium: 2, stand: 1
+  });
+
+  function clampedSeatSize(chart) {
+    return Core.clamp(chart.seatSize, LIMITS.minSeatSize,
+      LIMITS.maxSeatSize, LIMITS.defaultSeatSize);
   }
 
-  function boundsViewBox(points, paddingX, paddingY, minWidth, minHeight) {
-    const minX = Math.min(...points.map((point) => point.x)) - paddingX;
-    const maxX = Math.max(...points.map((point) => point.x)) + paddingX;
-    const minY = Math.min(...points.map((point) => point.y)) - paddingY;
-    const maxY = Math.max(...points.map((point) => point.y)) + paddingY;
-    const width = Math.max(minWidth, maxX - minX + 40);
-    const height = Math.max(minHeight, maxY - minY + 40);
-    return { minX, maxX, minY, maxY, width, height };
+  // The font size a row's labels actually draw at, preview
+  // included: while the label editor previews a size for its
+  // row, that size is what renders, so it is also what the
+  // frame must contain. Seat size scales the label with the
+  // chair symbol; centers never move.
+  function effectiveLabelFontSize(chart, rowIndex) {
+    const base = mode === 'labels' && editingRowIndex === rowIndex
+      && labelPreviewSize
+      ? labelPreviewSize
+      : chart.rows[rowIndex].labelSize;
+    return base * clampedSeatSize(chart) / 100 * 4 / 3;
   }
 
-  function computeViewBox(chart, layout, assignments) {
-    const seats = layout.rows.flatMap((row) => row.seats);
-    const xs = seats.map((seat) => seat.x);
-    const ys = seats.map((seat) => seat.y);
-    if (chart.showStands) {
-      xs.push(...seats.map((seat) => seat.standX));
-      ys.push(...seats.map((seat) => seat.standY));
+  function labelStrokeWidth(fontSize) {
+    return Math.max(2.5, fontSize * 0.3);
+  }
+
+  // Measured text extents, centered horizontally on the
+  // anchor: how far ink reaches left and right of center,
+  // and above and below the alphabetic baseline. Canvas
+  // measurement matches the browser's own shaping; the
+  // fallback estimate is deliberately wide so containment
+  // degrades to extra frame, never to clipping.
+  const textBoxCache = new Map();
+  let measureContext = null;
+  function measureText(text, font, fontSize) {
+    const key = `${font}|${text}`;
+    if (textBoxCache.has(key)) return textBoxCache.get(key);
+    let box = {
+      width: text.length * fontSize * 0.72,
+      left: text.length * fontSize * 0.36,
+      right: text.length * fontSize * 0.36,
+      ascent: fontSize * 0.8,
+      descent: fontSize * 0.25
+    };
+    if (!measureContext) {
+      measureContext = document.createElement('canvas')
+        .getContext('2d');
     }
+    if (measureContext) {
+      measureContext.font = font;
+      const metrics = measureContext.measureText(text);
+      if (metrics) {
+        box = {
+          width: metrics.width,
+          // Ink spans [-actualBoundingBoxLeft,
+          // actualBoundingBoxRight] from a start anchor;
+          // centering shifts it by half the advance width.
+          left: metrics.width / 2
+            + (metrics.actualBoundingBoxLeft || 0),
+          right: (metrics.actualBoundingBoxRight ?? metrics.width)
+            - metrics.width / 2,
+          ascent: metrics.actualBoundingBoxAscent
+            ?? fontSize * 0.8,
+          descent: metrics.actualBoundingBoxDescent
+            ?? fontSize * 0.25
+        };
+      }
+    }
+    if (textBoxCache.size > 2000) textBoxCache.clear();
+    textBoxCache.set(key, box);
+    return box;
+  }
 
-    const { paddingX, paddingY } = assignments ? labelPadding(chart, assignments) : { paddingX: 78, paddingY: 48 };
+  // The largest box over several font specs. Editor, print,
+  // and PDF draw some text in different fonts; measuring
+  // every spec that draws a primitive and taking the largest
+  // keeps one frame containing it in each spec, without
+  // unifying the specs themselves.
+  function measureTextMax(text, fonts, fontSize) {
+    const box = { width: 0, left: 0, right: 0, ascent: 0, descent: 0 };
+    fonts.forEach((font) => {
+      const measured = measureText(text, font, fontSize);
+      box.width = Math.max(box.width, measured.width);
+      box.left = Math.max(box.left, measured.left);
+      box.right = Math.max(box.right, measured.right);
+      box.ascent = Math.max(box.ascent, measured.ascent);
+      box.descent = Math.max(box.descent, measured.descent);
+    });
+    return box;
+  }
 
-    const points = xs.map((x, index) => ({ x, y: ys[index] }));
-    points.push(
-      { x: layout.podium.x - 60, y: layout.podium.y - 40 },
-      { x: layout.podium.x + 60, y: layout.podium.y + 40 }
-    );
-    if (chart.showStands) {
-      points.push({
-        x: layout.podium.x,
-        y: layout.podium.y + (chart.flip ? 54 : -54)
+  // A chair label's box relative to its seat center. Lines
+  // stack at 1.1em around the center (the tspan offsets
+  // renderChairs draws), each line's half-height covers its
+  // ascent or descent from a centrally placed baseline, and
+  // the white halo stroke extends past the glyphs by half
+  // its width. Editor and print draw Arial regular and
+  // the PDF Helvetica regular, its metric-compatible
+  // counterpart, or embedded DejaVu regular for text
+  // outside WinAnsi, so Arial and DejaVu are measured.
+  function labelBox(text, fontSize) {
+    const fonts = [
+      `${fontSize}px Arial, "Helvetica Neue", Helvetica, sans-serif`,
+      `${fontSize}px "DejaVu Sans", Arial, sans-serif`
+    ];
+    const lines = text.split('%');
+    let left = 0;
+    let right = 0;
+    let top = 0;
+    let bottom = 0;
+    lines.forEach((line, index) => {
+      const centerY = (index - (lines.length - 1) / 2)
+        * 1.1 * fontSize;
+      const measured = measureTextMax(line, fonts, fontSize);
+      const half = Math.max(measured.ascent, measured.descent,
+        fontSize * 0.5);
+      const halo = labelStrokeWidth(fontSize) / 2;
+      left = Math.max(left, measured.left + halo);
+      right = Math.max(right, measured.right + halo);
+      top = Math.min(top, centerY - half - halo);
+      bottom = Math.max(bottom, centerY + half + halo);
+    });
+    return { minX: -left, maxX: right, minY: top, maxY: bottom };
+  }
+
+  function createBounds() {
+    const bounds = {
+      minX: Infinity, minY: Infinity,
+      maxX: -Infinity, maxY: -Infinity
+    };
+    bounds.include = (minX, minY, maxX, maxY) => {
+      bounds.minX = Math.min(bounds.minX, minX);
+      bounds.minY = Math.min(bounds.minY, minY);
+      bounds.maxX = Math.max(bounds.maxX, maxX);
+      bounds.maxY = Math.max(bounds.maxY, maxY);
+      return bounds;
+    };
+    bounds.includePoint = (x, y, half = 0) => bounds.include(
+      x - half, y - half, x + half, y + half);
+    bounds.includeCentered = (x, y, halfX, halfY = halfX) =>
+      bounds.include(x - halfX, y - halfY, x + halfX, y + halfY);
+    bounds.includeBox = (box, dx = 0, dy = 0) => bounds.include(
+      box.minX + dx, box.minY + dy, box.maxX + dx, box.maxY + dy);
+    bounds.union = (other) => {
+      if (other && other.minX <= other.maxX) {
+        bounds.include(other.minX, other.minY,
+          other.maxX, other.maxY);
+      }
+      return bounds;
+    };
+    bounds.isEmpty = () => !(bounds.minX <= bounds.maxX);
+    // The bounding box of the 180-degree rotation is the
+    // rotation of the bounding box, so unioning this contains
+    // every rotated primitive.
+    bounds.rotated = (centerX, centerY) => createBounds().include(
+      2 * centerX - bounds.maxX, 2 * centerY - bounds.maxY,
+      2 * centerX - bounds.minX, 2 * centerY - bounds.minY);
+    bounds.snapshot = () => ({
+      minX: bounds.minX, minY: bounds.minY,
+      maxX: bounds.maxX, maxY: bounds.maxY,
+      centerX: (bounds.minX + bounds.maxX) / 2,
+      centerY: (bounds.minY + bounds.maxY) / 2
+    });
+    return bounds;
+  }
+
+  function rotatedHalfExtents(halfX, halfY, rotation) {
+    const angle = (rotation || 0) * Math.PI / 180;
+    const cos = Math.abs(Math.cos(angle));
+    const sin = Math.abs(Math.sin(angle));
+    return {
+      halfX: halfX * cos + halfY * sin,
+      halfY: halfX * sin + halfY * cos
+    };
+  }
+
+  function includeRotatedBox(bounds, cx, cy, box, rotation) {
+    const angle = (rotation || 0) * Math.PI / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    [[box.minX, box.minY], [box.maxX, box.minY],
+      [box.minX, box.maxY], [box.maxX, box.maxY]]
+      .forEach(([x, y]) => bounds.includePoint(
+        cx + x * cos - y * sin, cy + x * sin + y * cos));
+  }
+
+  function includeChair(bounds, chart, seat) {
+    const half = Core.chairSymbolSize(clampedSeatSize(chart)) / 2
+      + STROKE.chair / 2;
+    const extents = rotatedHalfExtents(half, half, seat.rotation);
+    bounds.includeCentered(seat.x, seat.y,
+      extents.halfX, extents.halfY);
+  }
+
+  function includeLabel(bounds, chart, seat, text) {
+    if (!text) return;
+    bounds.includeBox(
+      labelBox(text, effectiveLabelFontSize(chart, seat.rowIndex)),
+      seat.x, seat.y);
+  }
+
+  function includeStand(bounds, target) {
+    const half = GEOMETRY.standHalf + STROKE.stand / 2;
+    const extents = rotatedHalfExtents(half, half, target.rotation);
+    bounds.includeCentered(target.x, target.y,
+      extents.halfX, extents.halfY);
+    // The × glyph: Times bold 22px on a baseline 6.5 below
+    // center, inside the target's rotated group, in the
+    // editor, print, and PDF alike.
+    const glyph = measureTextMax('×', [
+      '700 22px "Times New Roman", Times, serif'
+    ], 22);
+    includeRotatedBox(bounds, target.x, target.y, {
+      minX: -glyph.left, maxX: glyph.right,
+      minY: 6.5 - glyph.ascent, maxY: 6.5 + glyph.descent
+    }, target.rotation);
+  }
+
+  function includePodium(bounds, layout, { text = false, enabled = true } = {}) {
+    bounds.includeCentered(layout.podium.x, layout.podium.y,
+      GEOMETRY.podiumHalfWidth + STROKE.podium / 2,
+      GEOMETRY.podiumHalfHeight + STROKE.podium / 2);
+    if (!text) return;
+    if (enabled) {
+      const measured = measureTextMax('Podium', [
+        '700 19px "Times New Roman", Times, serif'
+      ], 19);
+      const half = Math.max(measured.ascent, measured.descent, 9.5);
+      bounds.includeBox({
+        minX: -measured.left, maxX: measured.right,
+        minY: 1 - half, maxY: 1 + half
+      }, layout.podium.x, layout.podium.y);
+    } else {
+      ['Click to', 'enable', 'podium'].forEach((line, index) => {
+        const measured = measureText(line,
+          '16px Arial, "Helvetica Neue", Helvetica, sans-serif', 16);
+        const baseline = -14 + index * 17;
+        bounds.includeBox({
+          minX: -measured.left, maxX: measured.right,
+          minY: baseline - measured.ascent,
+          maxY: baseline + measured.descent
+        }, layout.podium.x, layout.podium.y);
       });
     }
-    // Bounds always come from the rendered points, zero
-    // chairs included: the podium corners (and stand
-    // target) frame the empty chart, flipped or not.
-    const { minX, maxX, minY, maxY } =
-      boundsViewBox(points, paddingX, paddingY, 0, 0);
-
-    // Neither dimension is capped at the nominal viewBox size:
-    // with many rows (or very dense arc rows) the chart extends
-    // past it, and capping would clip the back rows and arc ends
-    // instead of shrinking the whole chart to fit. Chair
-    // geometry is unchanged, so a very
-    // wide straight row still overlaps at its fixed endpoints.
-    const width = Math.max(900, maxX - minX + 40);
-    const height = Math.max(420, maxY - minY + 40);
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
-    const x = width <= Core.VIEWBOX.width
-      ? Math.min(Core.VIEWBOX.width - width, Math.max(0, centerX - width / 2))
-      : centerX - width / 2;
-    const y = height <= Core.VIEWBOX.height
-      ? Math.min(Core.VIEWBOX.height - height, Math.max(0, centerY - height / 2))
-      : centerY - height / 2;
-    return { x, y, width, height };
   }
 
-  function computePrintViewBox(chart, layout, assignments) {
-    const anyChairs = layout.rows.some((row) => row.seats.length > 0);
-    if (!anyChairs) return { x: 0, y: 0, width: 1200, height: 760 };
-    const points = [];
-    layout.rows.forEach(({ seats }) => {
-      seats.forEach((seat) => {
-        if (!Core.getSlot(chart, seat.rowIndex, seat.columnIndex).hidden) {
-          points.push({ x: seat.x, y: seat.y });
+  // Row-line paths. With wholeRows, each row contributes its
+  // full extension past its end chairs whether those chairs
+  // are hidden or not; without it, only the visible runs
+  // print draws. Arc extrema occur at the endpoints or where
+  // the tangent turns horizontal or vertical (theta 0 and
+  // ±π/2 in podium-centered coordinates), so including those
+  // candidates contains the whole arc.
+  function includeRowLines(bounds, chart, layout, { wholeRows }) {
+    layout.rows.forEach(({ seats, straight, radius }) => {
+      if (!seats.length) return;
+      let runs;
+      if (wholeRows) {
+        runs = [seats];
+      } else {
+        runs = [];
+        let run = [];
+        seats.forEach((seat) => {
+          if (Core.getSlot(chart, seat.rowIndex,
+            seat.columnIndex).hidden) {
+            if (run.length) runs.push(run);
+            run = [];
+          } else {
+            run.push(seat);
+          }
+        });
+        if (run.length) runs.push(run);
+      }
+      runs.forEach((run) => {
+        const first = run[0];
+        const last = run[run.length - 1];
+        if (!straight && radius) {
+          const extend = GEOMETRY.rowLineExtension / radius;
+          const from = first.theta - extend;
+          const to = last.theta + extend;
+          [from, to, 0, -Math.PI / 2, Math.PI / 2]
+            .filter((theta) => theta >= from && theta <= to)
+            .forEach((theta) => bounds.includePoint(
+              layout.podium.x + radius * Math.sin(theta),
+              layout.podium.y - radius * Math.cos(theta),
+              STROKE.rowLine / 2));
+        } else {
+          run.forEach((seat) => bounds.includePoint(
+            seat.x, seat.y, STROKE.rowLine / 2));
+          [[first, -1], [last, 1]].forEach(([seat, sign]) => {
+            const angle = (seat.rotation || 0) * Math.PI / 180;
+            bounds.includePoint(
+              seat.x + sign * GEOMETRY.rowLineExtension
+                * Math.cos(angle),
+              seat.y + sign * GEOMETRY.rowLineExtension
+                * Math.sin(angle),
+              STROKE.rowLine / 2);
+          });
         }
       });
     });
+  }
+
+  // Canonical content is every primitive the chart geometry
+  // can draw, visible or not: hidden chairs, whole-row
+  // row-line extensions past hidden end chairs, and every
+  // stand target (individual, shared, and podium) whether
+  // stands are shown or not. The flip center therefore
+  // depends only on row geometry and seat size, never on
+  // visibility toggles, so hiding an end chair or toggling
+  // stands cannot move it. Labels stay out of the center:
+  // label assignment shifts when chairs hide and number
+  // assignment reverses when flipped, so including labels
+  // would move the center for exactly those toggles. The
+  // frames below union measured label boxes separately,
+  // which keeps labels contained without moving the center.
+  function canonicalContentBounds(chart, layout) {
+    const bounds = createBounds();
+    layout.rows.forEach(({ seats }) => seats.forEach(
+      (seat) => includeChair(bounds, chart, seat)));
+    includeRowLines(bounds, chart, layout, { wholeRows: true });
+    includePodium(bounds, layout);
+    Core.standTargets(chart, layout).forEach(
+      (target) => includeStand(bounds, target));
+    includeStand(bounds, {
+      x: layout.podium.x,
+      y: layout.podium.y - GEOMETRY.podiumStandOffset,
+      rotation: 0
+    });
+    return bounds.snapshot();
+  }
+
+  // The canonical layout is the unflipped geometry, with one
+  // placement rule: a chart with no chairs at all puts its
+  // podium at the frame center, where a lone podium reads as
+  // intentional instead of parked at the bottom. Flipping
+  // rotates the canonical content 180 degrees around the
+  // center of its own bounding box, so the flipped content
+  // occupies exactly the same boundaries as the unflipped
+  // content. Framing always derives from the canonical
+  // layout, which keeps it identical in both orientations.
+  function canonicalLayout(chart) {
+    const base = Core.geometry(chart.rows, chart.straightRows, false);
+    const zero = totalChairCount(chart) === 0;
+    const canonical = zero
+      ? { ...base, podium: { x: Core.VIEWBOX.width / 2, y: Core.VIEWBOX.height / 2 } }
+      : base;
+    const bounds = canonicalContentBounds(chart, canonical);
+    const canonicalFramed = { ...canonical, contentBounds: bounds };
+    const framed = {
+      ...canonicalFramed, canonical: canonicalFramed,
+      contentBounds: bounds
+    };
+    // A zero chart's podium is already at the rotation
+    // center; only its stand target mirrors, which
+    // renderStands derives from the flip flag. The minimum
+    // frame height absorbs that mirror, so the flipped stand
+    // stays inside the same frame.
+    if (!chart.flip || zero) return framed;
+    const rotate = (point) => ({
+      x: 2 * bounds.centerX - point.x,
+      y: 2 * bounds.centerY - point.y
+    });
+    return {
+      ...framed,
+      podium: rotate(canonical.podium),
+      rows: canonical.rows.map((row) => ({
+        ...row,
+        seats: row.seats.map((seat) => {
+          const rotated = rotate(seat);
+          const rotatedStand = rotate({ x: seat.standX, y: seat.standY });
+          return {
+            ...seat,
+            x: rotated.x,
+            y: rotated.y,
+            standX: rotatedStand.x,
+            standY: rotatedStand.y
+          };
+        })
+      }))
+    };
+  }
+
+  // Label text per seat in canonical orientation. Labels zip
+  // onto visible chairs in stored order either way, so their
+  // canonical boxes rotate with their chairs. Numbers are
+  // view-relative and reverse when flipped, so every numbered
+  // seat contributes the widest number's box at its row's
+  // font size; that contains either orientation's numbering
+  // at every seat.
+  function canonicalLabelText(chart) {
+    const assignments = Core.assignLabelsAndNumbers(
+      { ...chart, flip: false });
+    const numbers = [...new Set([...assignments.values()]
+      .map((assignment) => assignment.number).filter(Boolean))];
+    const widestByRow = new Map();
+    return (seat) => {
+      const assignment = assignments.get(seat.key);
+      if (!assignment || assignment.hidden) return '';
+      if (assignment.label) return assignment.label;
+      if (!assignment.number) return '';
+      if (!widestByRow.has(seat.rowIndex)) {
+        const fontSize = effectiveLabelFontSize(chart, seat.rowIndex);
+        widestByRow.set(seat.rowIndex, numbers.reduce((best, number) => {
+          const box = labelBox(number, fontSize);
+          const bestBox = labelBox(best, fontSize);
+          return box.maxX - box.minX > bestBox.maxX - bestBox.minX
+            ? number : best;
+        }, numbers[0]));
+      }
+      return widestByRow.get(seat.rowIndex);
+    };
+  }
+
+  function legendMetrics() {
+    const measured = measureTextMax('× = music stand', [
+      `700 ${FRAME.legendFontSize}px "Times New Roman", Times, serif`
+    ], FRAME.legendFontSize);
+    return {
+      ascent: measured.ascent,
+      // Ink reach right of a start anchor, for the minimum
+      // frame width that keeps the legend inside.
+      startRight: measured.right + measured.width / 2,
+      // The reserved band: legend ink height plus a gap
+      // above it and a gap between it and the content.
+      band: Math.ceil(measured.ascent + measured.descent
+        + 2 * FRAME.legendGap)
+    };
+  }
+
+  // Pad primitive bounds into a frame: FRAME.padding on the
+  // sides and bottom, the legend band on top, expanded
+  // symmetrically to the minimum size. The legend sits in
+  // the band at the frame's top left, clear of the title
+  // above the SVG and of the content below the band.
+  function frameFromBounds(bounds, minWidth, minHeight) {
+    const legend = legendMetrics();
+    let x = bounds.minX - FRAME.padding;
+    let y = bounds.minY - legend.band;
+    let width = bounds.maxX - bounds.minX + 2 * FRAME.padding;
+    let height = bounds.maxY - bounds.minY
+      + legend.band + FRAME.padding;
+    const leastWidth = Math.max(minWidth, Math.ceil(
+      FRAME.legendInsetX + legend.startRight + FRAME.padding));
+    if (width < leastWidth) {
+      x -= (leastWidth - width) / 2;
+      width = leastWidth;
+    }
+    if (height < minHeight) {
+      y -= (minHeight - height) / 2;
+      height = minHeight;
+    }
+    return {
+      x, y, width, height,
+      legend: {
+        x: x + FRAME.legendInsetX,
+        y: y + FRAME.legendGap + legend.ascent
+      }
+    };
+  }
+
+  function nominalFrame() {
+    const legend = legendMetrics();
+    return {
+      x: 0, y: 0,
+      width: Core.VIEWBOX.width, height: Core.VIEWBOX.height,
+      legend: {
+        x: FRAME.legendInsetX,
+        y: FRAME.legendGap + legend.ascent
+      }
+    };
+  }
+
+  // The editor frame contains canonical content (hidden
+  // chairs and off stands included, so toggling visibility
+  // never resizes it) plus measured label boxes and podium
+  // text, unioned with its own 180-degree rotation about the
+  // content center. The content box is already symmetric
+  // under that rotation; the union is what carries labels to
+  // their flipped positions, so the frame is identical in
+  // both orientations and contains both.
+  function editorFrame(chart, layout) {
+    const bounds = createBounds();
+    bounds.union(layout.contentBounds);
+    const labelText = canonicalLabelText(chart);
+    layout.rows.forEach(({ seats }) => seats.forEach(
+      (seat) => includeLabel(bounds, chart, seat, labelText(seat))));
+    includePodium(bounds, layout,
+      { text: true, enabled: chart.podiumEnabled });
+    bounds.union(bounds.rotated(
+      layout.contentBounds.centerX, layout.contentBounds.centerY));
+    return frameFromBounds(bounds,
+      FRAME.editorMinWidth, FRAME.editorMinHeight);
+  }
+
+  // The print frame contains only the printed subset —
+  // visible chairs with their labels, visible row-line runs,
+  // enabled stands, and the podium when it shows, matching
+  // what print CSS and the PDF clone keep — unioned with its
+  // rotation about the content center, so the frame is
+  // identical in both orientations and contains the subset
+  // either way even when hidden chairs or disabled stands
+  // make the subset asymmetric. The legend band is reserved
+  // exactly as in the editor.
+  function printFrame(chart, layout) {
+    if (totalChairCount(chart) === 0) return nominalFrame();
+    const bounds = createBounds();
+    const labelText = canonicalLabelText(chart);
+    layout.rows.forEach(({ seats }) => seats.forEach((seat) => {
+      if (Core.getSlot(chart, seat.rowIndex,
+        seat.columnIndex).hidden) return;
+      includeChair(bounds, chart, seat);
+      includeLabel(bounds, chart, seat, labelText(seat));
+    }));
+    includeRowLines(bounds, chart, layout, { wholeRows: false });
     if (chart.showStands) {
       Core.standTargets(chart, layout)
         .filter((target) => target.enabled)
-        .forEach((target) => points.push({ x: target.x, y: target.y }));
+        .forEach((target) => includeStand(bounds, target));
       if (chart.podiumStand) {
-        points.push({ x: layout.podium.x, y: layout.podium.y + (chart.flip ? 54 : -54) });
+        includeStand(bounds, {
+          x: layout.podium.x,
+          y: layout.podium.y - GEOMETRY.podiumStandOffset,
+          rotation: 0
+        });
       }
     }
     if (chart.podiumEnabled) {
-      points.push(
-        { x: layout.podium.x - 60, y: layout.podium.y - 40 },
-        { x: layout.podium.x + 60, y: layout.podium.y + 40 }
-      );
+      includePodium(bounds, layout, { text: true, enabled: true });
     }
-    if (!points.length) return computeViewBox(chart, layout, assignments);
-
-    const { paddingX, paddingY } = labelPadding(chart, assignments);
-    const { minX, maxX, minY, maxY, width, height } =
-      boundsViewBox(points, paddingX, paddingY, 640, 320);
-    return {
-      x: (minX + maxX) / 2 - width / 2,
-      y: (minY + maxY) / 2 - height / 2,
-      width,
-      height
-    };
+    // Nothing prints (every chair hidden, podium and stands
+    // off): fall back to the editor frame rather than an
+    // empty one.
+    if (bounds.isEmpty()) return editorFrame(chart, layout);
+    bounds.union(bounds.rotated(
+      layout.contentBounds.centerX, layout.contentBounds.centerY));
+    return frameFromBounds(bounds,
+      FRAME.printMinWidth, FRAME.printMinHeight);
   }
 
   function renderChart(chart) {
     if (!chart) return;
     const focusId = focusedChartElementId();
-    const layout = Core.geometry(chart.rows, chart.straightRows, chart.flip);
+    const layout = canonicalLayout(chart);
     const assignments = Core.assignLabelsAndNumbers(chart);
-    const viewBox = printMode
-      ? computePrintViewBox(chart, layout, assignments)
-      : computeViewBox(chart, layout, assignments);
+    const frame = printMode
+      ? printFrame(chart, layout.canonical)
+      : editorFrame(chart, layout.canonical);
     elements.chartSvg.setAttribute(
       'viewBox',
-      `${viewBox.x.toFixed(1)} ${viewBox.y.toFixed(1)} ${viewBox.width.toFixed(1)} ${viewBox.height.toFixed(1)}`
+      `${frame.x.toFixed(1)} ${frame.y.toFixed(1)} ${frame.width.toFixed(1)} ${frame.height.toFixed(1)}`
     );
-    // The negative margins that tuck the chart under its title
-    // assume the usual empty padding at the top; an oversized
-    // viewBox scales that padding down until the back row would
-    // overlap the title, so oversized charts sit below it.
-    elements.chartSvg.classList.toggle('oversized-chart',
-      viewBox.width > Core.VIEWBOX.width || viewBox.height > Core.VIEWBOX.height);
     renderRowLines(chart, layout);
-    renderStands(chart, layout, viewBox);
+    renderStands(chart, layout, frame);
     renderChairs(chart, layout, assignments);
     renderPodium(chart, layout);
     restoreChartFocus(focusId);
@@ -2095,7 +2572,7 @@
           // Continuous circular arc through the chairs (not straight
           // segments between them), extended a little past each end.
           const center = layout.podium;
-          const extendAngle = 34 / radius;
+          const extendAngle = GEOMETRY.rowLineExtension / radius;
           const pointAt = (theta) => {
             const x = center.x + (chart.flip ? -1 : 1) * radius * Math.sin(theta);
             const y = center.y + (chart.flip ? 1 : -1) * radius * Math.cos(theta);
@@ -2114,8 +2591,10 @@
             const angle = (seat.rotation || 0) * Math.PI / 180;
             const direction = chart.flip ? -1 : 1;
             return {
-              x: seat.x + sign * direction * 34 * Math.cos(angle),
-              y: seat.y + sign * direction * 34 * Math.sin(angle)
+              x: seat.x + sign * direction
+                * GEOMETRY.rowLineExtension * Math.cos(angle),
+              y: seat.y + sign * direction
+                * GEOMETRY.rowLineExtension * Math.sin(angle)
             };
           };
           const points = [extend(first, -1), ...run, extend(last, 1)];
@@ -2133,7 +2612,7 @@
     elements.rowLinesLayer.replaceChildren(...paths);
   }
 
-  function renderStands(chart, layout, viewBox) {
+  function renderStands(chart, layout, frame) {
     if (!chart.showStands) {
       elements.standsLayer.replaceChildren();
       return;
@@ -2155,7 +2634,8 @@
     stands.push(createStandTarget({
       focusId: 'stand:podium',
       x: layout.podium.x,
-      y: layout.podium.y + (chart.flip ? 54 : -54),
+      y: layout.podium.y + (chart.flip ? 1 : -1)
+        * GEOMETRY.podiumStandOffset,
       enabled: chart.podiumStand,
       label: 'Podium music stand',
       onToggle: togglePodiumStand
@@ -2165,11 +2645,16 @@
       || chart.podiumStand;
     const legend = svgElement('text', {
       class: `stand-legend${hasEnabledStand ? '' : ' no-enabled-stands'}`,
-      x: viewBox.x + 24,
-      y: chart.flip ? viewBox.y + viewBox.height - 24 : viewBox.y + 30,
+      'data-pdf-text-role': 'legend',
+      x: frame.legend.x,
+      // The legend is page furniture in the frame's reserved
+      // top band, not chart content: it does not flip with
+      // the chart, and the band keeps it clear of both the
+      // title above the SVG and the content below it.
+      y: frame.legend.y,
       fill: '#475569',
-      'font-size': 15,
-      'font-family': 'Georgia, serif',
+      'font-size': FRAME.legendFontSize,
+      'font-family': '"Times New Roman", Times, serif',
       'font-weight': 700
     }, '× = music stand');
     stands.push(legend);
@@ -2186,8 +2671,14 @@
       'aria-label': `${label}. ${enabled ? 'Shown' : 'Hidden'}. Activate to toggle.`
     });
     group.append(
-      svgElement('rect', { x: -11.5, y: -11.5, width: 23, height: 23, rx: 0 }),
-      svgElement('text', { x: 0, y: 6.5, 'text-anchor': 'middle' }, '×')
+      svgElement('rect', {
+        x: -GEOMETRY.standHalf, y: -GEOMETRY.standHalf,
+        width: GEOMETRY.standSize, height: GEOMETRY.standSize, rx: 0
+      }),
+      svgElement('text', {
+        x: 0, y: 6.5, 'text-anchor': 'middle',
+        'data-pdf-text-role': 'stand'
+      }, '×')
     );
     group.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -2203,7 +2694,7 @@
   }
 
   function renderChairs(chart, layout, assignments) {
-    const chairSize = 44 * chart.seatSize / 100;
+    const chairSize = Core.chairSymbolSize(clampedSeatSize(chart));
     const chairs = [];
 
     layout.rows.forEach(({ seats }) => {
@@ -2231,17 +2722,16 @@
         }));
 
         if (!slot.hidden && displayText) {
-          const row = chart.rows[seat.rowIndex];
-          const baseFontSize = mode === 'labels' && editingRowIndex === seat.rowIndex && labelPreviewSize
-            ? labelPreviewSize
-            : row.labelSize;
-          const fontSize = baseFontSize * chart.seatSize / 100 * 4 / 3;
+          // The same effective size the frame measured,
+          // label-editor preview included.
+          const fontSize = effectiveLabelFontSize(chart, seat.rowIndex);
           const text = svgElement('text', {
+            'data-pdf-text-role': 'chair',
             x: 0,
             y: 0,
             fill: chart.colorLabels ? slot.color : '#000000',
             stroke: '#ffffff',
-            'stroke-width': Math.max(2.5, fontSize * 0.3),
+            'stroke-width': labelStrokeWidth(fontSize),
             'stroke-linejoin': 'round',
             'paint-order': 'stroke',
             transform: `rotate(${-seat.rotation})`,
@@ -2289,10 +2779,10 @@
   }
 
   function renderPodium(chart, layout) {
-    // Keep the podium footprint consistent whether it is shown or hidden:
-    // a 3:2 rectangle, wider than it is deep.
-    const width = 120;
-    const height = 80;
+    // Keep the podium footprint consistent whether it is shown
+    // or hidden: GEOMETRY's 3:2 rectangle, wider than deep.
+    const width = GEOMETRY.podiumWidth;
+    const height = GEOMETRY.podiumHeight;
     const group = svgElement('g', {
       class: `podium${chart.podiumEnabled ? '' : ' disabled'}`,
       'data-focus-id': 'podium',
@@ -2304,10 +2794,14 @@
     group.append(svgElement('rect', { x: -width / 2, y: -height / 2, width, height, rx: 0 }));
     if (chart.podiumEnabled) {
       group.append(svgElement('text', {
-        x: 0, y: 1, 'text-anchor': 'middle', 'dominant-baseline': 'central'
+        x: 0, y: 1, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+        'data-pdf-text-role': 'podium'
       }, 'Podium'));
     } else {
-      const text = svgElement('text', { x: 0, y: 0, 'text-anchor': 'middle' });
+      const text = svgElement('text', {
+        x: 0, y: 0, 'text-anchor': 'middle',
+        'data-pdf-text-role': 'podium'
+      });
       ['Click to', 'enable', 'podium'].forEach((line, index) => {
         text.append(svgElement('tspan', { x: 0, dy: index === 0 ? -14 : 17 }, line));
       });
@@ -2381,14 +2875,15 @@
   function readRowCounts() {
     const inputs = [...elements.rowControls.querySelectorAll('.row-count-input')];
     const counts = inputs.map((input) => Number(input.value));
-    if (counts.some((count) => !Number.isInteger(count) || count < 0 || count > 40)) return null;
+    if (counts.some((count) => !Number.isInteger(count)
+      || count < 0 || count > LIMITS.maxChairsPerRow)) return null;
     return counts;
   }
 
   function applyRowCounts(options = {}) {
     const counts = readRowCounts();
     if (!counts) {
-      showToast('Chair counts must be whole numbers from 0 to 40.');
+      showToast(`Chair counts must be whole numbers from 0 to ${LIMITS.maxChairsPerRow}.`);
       render();
       return false;
     }
@@ -2997,7 +3492,7 @@
         return true;
       } catch (error) {
         console.warn('Immediate save of the new chart failed:', error);
-        if (error.status === 404 || error.status === 410) {
+        if (isGone(error)) {
           const current = libraries.get(code);
           if (current) {
             current.dead = true;
@@ -3296,7 +3791,7 @@
     try {
       payload = await put(false);
     } catch (error) {
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         record.dead = true;
         writeLibraryCache();
         return false;
@@ -3515,17 +4010,21 @@
 
   elements.addRowButton.addEventListener('click', () => {
     if (!activeChart() || !applyRowCounts({ quiet: true })) return;
-    if (activeChart().rows.length >= 12) return;
+    if (activeChart().rows.length >= LIMITS.maxRows) return;
     commit((chart) => {
-      chart.rows.push({ count: 0, labels: [], labelSize: 15 });
+      chart.rows.push({ count: 0, labels: [], labelSize: LIMITS.defaultLabelSize });
     }, `Row ${activeChart().rows.length + 1} added at the back.`);
   });
 
   const steppers = [
     [elements.straightMinus, (chart) => { chart.straightRows = Math.max(0, chart.straightRows - 1); }],
     [elements.straightPlus, (chart) => { chart.straightRows = Math.min(chart.rows.length, chart.straightRows + 1); }],
-    [elements.seatSizeMinus, (chart) => { chart.seatSize = Math.max(50, chart.seatSize - 10); }],
-    [elements.seatSizePlus, (chart) => { chart.seatSize = Math.min(200, chart.seatSize + 10); }]
+    [elements.seatSizeMinus, (chart) => {
+      chart.seatSize = Math.max(LIMITS.minSeatSize, chart.seatSize - 10);
+    }],
+    [elements.seatSizePlus, (chart) => {
+      chart.seatSize = Math.min(LIMITS.maxSeatSize, chart.seatSize + 10);
+    }]
   ];
   steppers.forEach(([button, step]) => {
     button.addEventListener('click', () => commit(step));
@@ -3578,7 +4077,9 @@
   elements.labelDoneButton.addEventListener('click', () => closeLabelEditor(true));
   [[elements.labelSizeMinus, -1], [elements.labelSizePlus, 1]].forEach(([button, delta]) => {
     button.addEventListener('click', () => {
-      labelPreviewSize = Math.min(32, Math.max(8, (labelPreviewSize || 15) + delta));
+      labelPreviewSize = Math.min(LIMITS.maxLabelSize, Math.max(
+        LIMITS.minLabelSize,
+        (labelPreviewSize || LIMITS.defaultLabelSize) + delta));
       elements.labelSizeValue.textContent = String(Number(labelPreviewSize.toFixed(2)));
       renderChart(activeChart());
     });
@@ -3610,6 +4111,73 @@
     window.print();
   }
   elements.printButton.addEventListener('click', printChart);
+
+  // One print specification, two renderers: PRINT_SPEC is
+  // the Letter-landscape page both Print (the @media print
+  // block in styles.css, whose custom properties mirror
+  // these values) and Download PDF produce, in physical
+  // points. tests/app-print-spec.test.js parses the CSS
+  // mirror and this object and fails if they drift, then
+  // measures print emulation against the generated PDF.
+  // Sizes the editor states in px convert at 0.75pt per px:
+  // the 30px title is 22.5pt, the 14px notes 10.5pt.
+  // Fonts: editor and print request Arial for chair labels
+  // and notes and Times New Roman for title, stand marks,
+  // podium, and legend. The PDF names standard Helvetica
+  // and Times, their metric-compatible counterparts, so
+  // families, weights, advance widths, and wrapping agree
+  // without embedding. Every role's weight is exactly 400
+  // or 700 in both renderers: title, stand, podium, and
+  // legend bold; chair labels and notes regular. Text
+  // outside WinAnsi is the one exception: the PDF embeds
+  // DejaVu Sans at the same weights and sizes, while
+  // editor and print fall back to system glyphs.
+  // Baseline offsets place PDF text where print's line
+  // boxes put it: half the leading excess plus the print
+  // face's ascent fraction (Times about 0.89em, Arial
+  // about 0.91em).
+  const PRINT_SPEC = Object.freeze({
+    pageWidthPt: 792, // US Letter landscape
+    pageHeightPt: 612,
+    marginPt: 25.2, // 0.35in on every side
+    titleSizePt: 22.5,
+    titleLeadingPt: 28.125, // 1.25em line box
+    titleMarginBottomPt: 1.5,
+    titleBaselineEm: 0.89,
+    notesSizePt: 10.5,
+    notesLeadingPt: 15.225, // 1.45em line box
+    notesMarginTopPt: 7.5,
+    notesBaselineEm: 0.91,
+    chartMaxHeightPt: 457.2, // 6.35in cap, as in print CSS
+    rowLineOpacity: 0.72,
+    // What neither renderer draws: hidden chairs, off
+    // stands and every stand target box, a disabled podium,
+    // and the legend when no stand is enabled. The print
+    // stylesheet carries the same selector list; the
+    // print-spec test holds the two equal.
+    hiddenSelectors: Object.freeze([
+      '.chair.hidden-chair',
+      '.stand-target.off',
+      '.stand-target rect',
+      '.podium.disabled',
+      '.stand-legend.no-enabled-stands'
+    ])
+  });
+  // PDF face per semantic text role, stamped on chart text
+  // at creation (data-pdf-text-role). Chair labels are
+  // Arial regular in the editor and print, so Helvetica
+  // regular here; stand marks, podium, and legend are
+  // Times New Roman bold there, so Times bold here. The
+  // title and notes follow the same pairing and are drawn
+  // by the builder, not the SVG clone.
+  const PRINT_TEXT_ROLES = Object.freeze({
+    chair: Object.freeze({ family: 'helvetica', weight: '400' }),
+    stand: Object.freeze({ family: 'times', weight: '700' }),
+    podium: Object.freeze({ family: 'times', weight: '700' }),
+    legend: Object.freeze({ family: 'times', weight: '700' }),
+    title: Object.freeze({ family: 'times', weight: '700' }),
+    notes: Object.freeze({ family: 'helvetica', weight: '400' })
+  });
 
   // Download PDF: vendored jsPDF + svg2pdf.js (src/vendor/,
   // MIT; see LICENSE-*.txt there), loaded lazily on first use
@@ -3714,27 +4282,38 @@
       element.removeAttribute('data-focus-id');
     });
     clone.querySelectorAll('title, desc').forEach((el) => el.remove());
-    // What @media print hides: hidden chairs, off stands and
-    // their target boxes, disabled podium, empty legend.
-    clone.querySelectorAll(
-      '.hidden-chair, .stand-target.off, .stand-target rect, '
-      + '.podium.disabled, .stand-legend.no-enabled-stands'
-    ).forEach((el) => el.remove());
+    // What @media print hides, from the one selector list
+    // in PRINT_SPEC, so the clone drops exactly what print
+    // CSS hides.
+    clone.querySelectorAll(PRINT_SPEC.hiddenSelectors.join(', '))
+      .forEach((el) => el.remove());
+    // Print fades the row lines; the clone is made from the
+    // screen rendering, where they are opaque, so the spec
+    // opacity is stamped here to match.
+    clone.querySelectorAll('.row-line').forEach((el) => {
+      el.setAttribute('opacity', String(PRINT_SPEC.rowLineOpacity));
+    });
     clone.querySelectorAll('*').forEach((el) => el.removeAttribute('class'));
-    // Stand/podium/legend text is Georgia in CSS, chair labels
-    // Verdana (both inlined above). Map both to PDF font names.
+    // Every chart text element carries its semantic role from
+    // creation; PDF fonts follow the role in PRINT_TEXT_ROLES,
+    // never the screen font stack or the literal text.
+    // Weight is set on the text and its tspans alike, since
+    // svg2pdf.js reads the tspans.
     clone.querySelectorAll('text').forEach((text) => {
-      const family = text.getAttribute('font-family') || '';
-      const serif = /Georgia|Times|serif/.test(family)
-        || text.textContent === '×' || text.textContent === 'Podium'
-        || text.textContent.startsWith('× =');
-      const pdfFamily = embedded
-        ? 'DejaVuSans'
-        : (serif ? 'times' : 'helvetica');
-      text.setAttribute('font-family', pdfFamily);
-      text.querySelectorAll('*').forEach((el) =>
-        el.setAttribute('font-family', pdfFamily));
-      if (serif) text.setAttribute('font-weight', '700');
+      // svg2pdf.js reads alignment-baseline and ignores
+      // dominant-baseline, so translate the attribute or
+      // centrally-baselined text (chairs, podium) renders
+      // with its baseline at the seat center, glyphs high.
+      const baseline = text.getAttribute('dominant-baseline');
+      if (baseline) text.setAttribute('alignment-baseline', baseline);
+      const role = PRINT_TEXT_ROLES[text.getAttribute('data-pdf-text-role')]
+        || PRINT_TEXT_ROLES.chair;
+      const pdfFamily = embedded ? 'DejaVuSans' : role.family;
+      text.removeAttribute('data-pdf-text-role');
+      [text, ...text.querySelectorAll('*')].forEach((el) => {
+        el.setAttribute('font-family', pdfFamily);
+        el.setAttribute('font-weight', role.weight);
+      });
       // svg2pdf.js ignores paint-order, so the white label halo
       // would paint over the fill. Duplicate it underneath and
       // drop the stroke from the top copy instead.
@@ -3770,17 +4349,34 @@
     return clone;
   }
 
+  // Lay the page out as print does, in PRINT_SPEC points:
+  // title lines, then the chart as one unbreakable block
+  // (content width, height capped, centered when the cap
+  // narrows it), then notes lines filling the rest of the
+  // page and continuing on following pages. The chart never
+  // shrinks to make room for notes, and notes never jump
+  // whole to the next page; a block that cannot fit the
+  // remaining page starts the next one, with the margin
+  // above it truncated at the break, as CSS fragmentation
+  // truncates it. Baseline offsets are half the leading
+  // excess plus the spec ascent fraction, matching where
+  // print's line boxes place the baseline.
   async function buildChartPdf(chart) {
     await ensurePdfLibraries();
     const { jsPDF } = window.jspdf;
-    const pageWidth = 792; // US Letter landscape, points
-    const pageHeight = 612;
-    const margin = 25.2; // 0.35in, as in print CSS
+    const spec = PRINT_SPEC;
+    const pageWidth = spec.pageWidthPt;
+    const pageHeight = spec.pageHeightPt;
+    const margin = spec.marginPt;
     const contentWidth = pageWidth - margin * 2;
+    const contentBottom = pageHeight - margin;
     const viewBox = elements.chartSvg.getAttribute('viewBox')
       .split(/\s+/).map(Number);
     const [, , vbWidth, vbHeight] = viewBox;
-    const title = chart.title || '';
+    // Print collapses the title's whitespace and wraps it;
+    // an empty title leaves only its bottom margin above
+    // the chart, as the empty heading does in print.
+    const title = (chart.title || '').replace(/\s+/g, ' ').trim();
     const embedded = pdfNeedsEmbeddedFont(
       `${title}\n${chart.notes}\n${elements.chartSvg.textContent}`);
     const doc = new jsPDF({
@@ -3788,50 +4384,54 @@
       format: [pageWidth, pageHeight], compress: true
     });
     if (embedded) await pdfEmbedFonts(doc);
-    const titleFont = embedded ? 'DejaVuSans' : 'times';
-    const notesFont = embedded ? 'DejaVuSans' : 'helvetica';
+    const faceFor = (role) => ({
+      family: embedded ? 'DejaVuSans' : role.family,
+      style: Number(role.weight) >= 600 ? 'bold' : 'normal'
+    });
+    const titleFace = faceFor(PRINT_TEXT_ROLES.title);
+    const notesFace = faceFor(PRINT_TEXT_ROLES.notes);
     doc.setProperties({ title: title || 'Orchestra seating chart' });
 
-    let titleSize = 30;
-    doc.setFont(titleFont, 'bold');
-    while (title && titleSize > 14) {
-      doc.setFontSize(titleSize);
-      if (doc.getTextWidth(title) <= contentWidth) break;
-      titleSize -= 1;
-    }
-    const titleHeight = title ? titleSize + 8 : 0;
-    doc.setFont(notesFont, 'normal');
-    doc.setFontSize(14);
+    doc.setFont(titleFace.family, titleFace.style);
+    doc.setFontSize(spec.titleSizePt);
+    const titleLines = title
+      ? doc.splitTextToSize(title, contentWidth) : [];
+    doc.setFont(notesFace.family, notesFace.style);
+    doc.setFontSize(spec.notesSizePt);
     const noteLines = chart.notes.trim()
       ? doc.splitTextToSize(chart.notes, contentWidth) : [];
-    const noteLineHeight = 14 * 1.45;
-    // Keep the chart at least 300pt tall; extra notes flow to
-    // following pages instead of shrinking it further.
-    const maxChartHeight = pageHeight - margin * 2 - titleHeight;
-    let scale = Math.min(contentWidth / vbWidth, maxChartHeight / vbHeight);
-    let chartHeight = vbHeight * scale;
-    const notesRoom = Math.max(0,
-      pageHeight - margin * 2 - titleHeight - chartHeight - (noteLines.length ? 10 : 0));
-    let firstNoteCount = Math.floor(notesRoom / noteLineHeight);
-    if (noteLines.length > firstNoteCount && chartHeight > 300) {
-      chartHeight = Math.max(300, chartHeight
-        - (noteLines.length - firstNoteCount) * noteLineHeight - 10);
-      scale = Math.min(contentWidth / vbWidth, chartHeight / vbHeight);
-      chartHeight = vbHeight * scale;
-      firstNoteCount = Math.floor(Math.max(0,
-        pageHeight - margin * 2 - titleHeight - chartHeight - 10) / noteLineHeight);
-    }
-    firstNoteCount = Math.min(noteLines.length, Math.max(0, firstNoteCount));
-    const chartWidth = vbWidth * scale;
-    const chartLeft = (pageWidth - chartWidth) / 2;
-    const chartTop = margin + titleHeight;
 
-    if (title) {
-      doc.setFont(titleFont, 'bold');
-      doc.setFontSize(titleSize);
-      doc.text(pdfBidiFix(title), pageWidth / 2, margin + titleSize,
+    const scale = Math.min(contentWidth / vbWidth,
+      spec.chartMaxHeightPt / vbHeight);
+    const chartWidth = vbWidth * scale;
+    const chartHeight = vbHeight * scale;
+    const chartLeft = (pageWidth - chartWidth) / 2;
+
+    let cursor = margin;
+    const newPage = () => {
+      doc.addPage([pageWidth, pageHeight], 'landscape');
+      cursor = margin;
+    };
+    const baseline = (lineTop, sizePt, leadingPt, baselineEm) =>
+      lineTop + (leadingPt - sizePt) / 2 + baselineEm * sizePt;
+
+    doc.setFont(titleFace.family, titleFace.style);
+    doc.setFontSize(spec.titleSizePt);
+    titleLines.forEach((line) => {
+      if (cursor + spec.titleLeadingPt > contentBottom
+        && cursor > margin) newPage();
+      doc.text(pdfBidiFix(line), pageWidth / 2,
+        baseline(cursor, spec.titleSizePt,
+          spec.titleLeadingPt, spec.titleBaselineEm),
         { align: 'center', isInputVisual: true, isOutputVisual: true });
+      cursor += spec.titleLeadingPt;
+    });
+    cursor += spec.titleMarginBottomPt;
+
+    if (cursor + chartHeight > contentBottom && cursor > margin) {
+      newPage();
     }
+    const chartTop = cursor;
     const clone = pdfChartSvgClone(embedded);
     clone.setAttribute('width', String(chartWidth));
     clone.setAttribute('height', String(chartHeight));
@@ -3852,32 +4452,41 @@
       doc.text = originalText;
       clone.remove();
     }
-    doc.setFont(notesFont, 'normal');
-    doc.setFontSize(14);
-    const drawNotes = (lines, startY) => {
-      lines.forEach((line, index) => {
-        if (!line) return;
-        // jsPDF emits RTL text in visual order; anchor such
-        // lines at the right margin so they read correctly.
-        const rtl = /^[\s\d.,:;!?()\[\]{}'"\u201c\u201d\u2018\u2019-]*[\u0590-\u08ff]/.test(line);
-        if (rtl) {
-          doc.text(pdfBidiFix(line), pageWidth - margin,
-            startY + index * noteLineHeight,
-            { align: 'right', isInputVisual: true, isOutputVisual: true });
-        } else {
-          doc.text(pdfBidiFix(line), margin, startY + index * noteLineHeight,
-            { isInputVisual: true, isOutputVisual: true });
+    cursor = chartTop + chartHeight;
+
+    if (noteLines.length) {
+      let notesTop = cursor + spec.notesMarginTopPt;
+      if (notesTop + spec.notesLeadingPt > contentBottom
+        && cursor > margin) {
+        newPage();
+        notesTop = cursor;
+      }
+      doc.setFont(notesFace.family, notesFace.style);
+      doc.setFontSize(spec.notesSizePt);
+      noteLines.forEach((line) => {
+        if (notesTop + spec.notesLeadingPt > contentBottom) {
+          newPage();
+          notesTop = cursor;
+          doc.setFont(notesFace.family, notesFace.style);
+          doc.setFontSize(spec.notesSizePt);
         }
+        if (line) {
+          const y = baseline(notesTop, spec.notesSizePt,
+            spec.notesLeadingPt, spec.notesBaselineEm);
+          // jsPDF emits RTL text in visual order; anchor such
+          // lines at the right margin so they read correctly,
+          // as print's bidi layout right-aligns them.
+          const rtl = /^[\s\d.,:;!?()[\]{}'"\u201c\u201d\u2018\u2019-]*[\u0590-\u08ff]/.test(line);
+          if (rtl) {
+            doc.text(pdfBidiFix(line), pageWidth - margin, y,
+              { align: 'right', isInputVisual: true, isOutputVisual: true });
+          } else {
+            doc.text(pdfBidiFix(line), margin, y,
+              { isInputVisual: true, isOutputVisual: true });
+          }
+        }
+        notesTop += spec.notesLeadingPt;
       });
-    };
-    drawNotes(noteLines.slice(0, firstNoteCount),
-      chartTop + chartHeight + 24);
-    const perPage = Math.floor((pageHeight - margin * 2) / noteLineHeight);
-    for (let i = firstNoteCount; i < noteLines.length; i += perPage) {
-      doc.addPage([pageWidth, pageHeight], 'landscape');
-      doc.setFont(notesFont, 'normal');
-      doc.setFontSize(14);
-      drawNotes(noteLines.slice(i, i + perPage), margin + 14);
     }
     return doc.output('blob');
   }
@@ -4259,7 +4868,7 @@
         copyTimers.set(button, window.setTimeout(() => {
           label.textContent = button.dataset.copyLabel;
           delete button.dataset.copyLabel;
-        }, 2000));
+        }, COPY_FEEDBACK_MS));
       } catch {
         showToast('Copy failed; the sharing link could not be copied.');
       }
@@ -4408,7 +5017,7 @@
   elements.urlImportButton.addEventListener('click', async () => {
     const parsed = Core.parseBgrecoChartUrl(elements.bgrecoUrlInput.value);
     if (!parsed) {
-      showUrlImportError('That is not a bgreco chart URL with a 32-character chart ID.');
+      showUrlImportError(`That is not a bgreco chart URL with a ${Core.LINK_FORMAT.bgrecoIdLength}-character chart ID.`);
       elements.bgrecoUrlInput.focus();
       return;
     }
@@ -4420,13 +5029,13 @@
         html = await window.desktopApp.fetchBgrecoChart(parsed.url);
       } else {
         try {
-          const response = await fetch(parsed.url);
+          const response = await fetchWithTimeout(parsed.url);
           if (!response.ok) throw new Error(`bgreco.net returned ${response.status}`);
           html = await response.text();
         } catch (directError) {
           // Optional Netlify deployment: a same-origin function can fetch
           // bgreco.net server-side, avoiding browser CORS restrictions.
-          const proxy = await fetch(`/.netlify/functions/bgreco-chart?url=${encodeURIComponent(parsed.url)}`);
+          const proxy = await fetchWithTimeout(`/.netlify/functions/bgreco-chart?url=${encodeURIComponent(parsed.url)}`);
           if (proxy.status === 429) {
             const e = new Error('rate limited'); e.status = 429; throw e;
           }
@@ -4505,24 +5114,36 @@
       : fallback;
   }
 
+  // A 413 from the account function means the remembering
+  // storage itself is full: retrying unchanged will not help,
+  // so it never shares wording with a transient failure.
+  function accountCapacityMessage(error, capacityMessage, fallback) {
+    if (error && error.status === 413) return capacityMessage;
+    return serverErrorMessage(error, fallback);
+  }
+
   function randomCode() {
-    return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    // A library code is 32 random bytes (see Core.LINK_FORMAT):
+    // it is both the link secret and the encryption key.
+    return bytesToBase64Url(crypto.getRandomValues(
+      new Uint8Array(Core.LINK_FORMAT.libraryCodeBytes)));
   }
 
   function parseLibraryCode(value) {
     const text = String(value || '');
     const fragment = text.match(/#library=([A-Za-z0-9_-]+)/);
     const cleaned = (fragment ? fragment[1] : text).replace(/[^A-Za-z0-9_-]/g, '');
-    if (cleaned.length !== 43) return null;
+    if (cleaned.length !== Core.LINK_FORMAT.libraryCodeLength) return null;
     try {
-      return base64UrlToBytes(cleaned).length === 32 ? cleaned : null;
+      return base64UrlToBytes(cleaned).length
+        === Core.LINK_FORMAT.libraryCodeBytes ? cleaned : null;
     } catch { return null; }
   }
 
   async function libraryIdAndKey(code) {
     const secret = base64UrlToBytes(code);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', secret));
-    const id = [...digest.slice(0, 16)]
+    const id = [...digest.slice(0, Core.LINK_FORMAT.libraryIdHexLength / 2)]
       .map((byte) => byte.toString(16).padStart(2, '0')).join('');
     const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt', 'decrypt']);
     return { id, key };
@@ -4610,8 +5231,8 @@
       const text = window.sessionStorage.getItem(COLLAB_SESSION_KEY);
       if (!text) return null;
       const parsed = JSON.parse(text);
-      if (!parsed || !/^[A-Za-z0-9]{10}$/.test(parsed.id || '')
-        || !/^[A-Za-z0-9_-]{22}$/.test(parsed.key || '')) return null;
+      if (!parsed || !Core.LINK_PATTERNS.collabId.test(parsed.id || '')
+        || !Core.LINK_PATTERNS.collabKey.test(parsed.key || '')) return null;
       const chart = normalizeChart(parsed.chart);
       if (!chart) return null;
       return {
@@ -4641,8 +5262,8 @@
     restoreHistory(parsed.history);
     const pending = parsed.pendingShared;
     heldPendingShared = pending
-      && /^[A-Za-z0-9]{10}$/.test(pending.id || '')
-      && /^[A-Za-z0-9_-]{22}$/.test(pending.key || '')
+      && Core.LINK_PATTERNS.collabId.test(pending.id || '')
+      && Core.LINK_PATTERNS.collabKey.test(pending.key || '')
       && normalizeChart(pending.chart)
       ? pending : null;
     return true;
@@ -4779,8 +5400,8 @@
     };
   }
   function parseSharedEntry(raw) {
-    if (!raw || !/^[A-Za-z0-9]{10}$/.test(raw.id || '')
-      || !/^[A-Za-z0-9_-]{22}$/.test(raw.key || '')) return null;
+    if (!raw || !Core.LINK_PATTERNS.collabId.test(raw.id || '')
+      || !Core.LINK_PATTERNS.collabKey.test(raw.key || '')) return null;
     let chart = raw.chart ? normalizeChart(raw.chart) : null;
     if (chart) chart.id = sharedChartId(raw.id);
     let saved = typeof raw.saved === 'string' ? raw.saved : null;
@@ -4794,7 +5415,7 @@
     return {
       id: raw.id, key: raw.key,
       title: String(raw.title || (chart && chart.title)
-        || 'Untitled chart').slice(0, 200),
+        || 'Untitled chart').slice(0, LIMITS.maxTitleLength),
       chart, saved,
       baseUpdatedAt: validTimestamp(raw.baseUpdatedAt),
       modifiedAt: validTimestamp(raw.modifiedAt),
@@ -4830,12 +5451,12 @@
     }
     const removed = new Map();
     for (const item of Array.isArray(raw.removed) ? raw.removed : []) {
-      if (item && /^[A-Za-z0-9]{10}$/.test(item.id || '')
-        && /^[A-Za-z0-9_-]{22}$/.test(item.key || '')
+      if (item && Core.LINK_PATTERNS.collabId.test(item.id || '')
+        && Core.LINK_PATTERNS.collabKey.test(item.key || '')
         && validTimestamp(item.removedAt)) {
         removed.set(item.id, {
           id: item.id, key: item.key,
-          title: String(item.title || 'Untitled chart').slice(0, 200),
+          title: String(item.title || 'Untitled chart').slice(0, LIMITS.maxTitleLength),
           removedAt: item.removedAt
         });
       }
@@ -5105,8 +5726,8 @@
     pruneOwnSharedEntries();
     let changed = false;
     for (const item of accountSharedEntries) {
-      if (!item || !/^[A-Za-z0-9]{10}$/.test(item.id || '')
-        || !/^[A-Za-z0-9_-]{22}$/.test(item.key || '')) continue;
+      if (!item || !Core.LINK_PATTERNS.collabId.test(item.id || '')
+        || !Core.LINK_PATTERNS.collabKey.test(item.key || '')) continue;
       const local = sharedEntries.get(item.id);
       const localRemoved = sharedRemoved.get(item.id);
       if (item.removedAt) {
@@ -5124,7 +5745,8 @@
           || item.removedAt > localRemoved.removedAt) {
           sharedRemoved.set(item.id, {
             id: item.id, key: item.key,
-            title: item.title || 'Untitled chart',
+            title: String(item.title || 'Untitled chart')
+              .slice(0, LIMITS.maxTitleLength),
             removedAt: item.removedAt
           });
           changed = true;
@@ -5175,7 +5797,7 @@
           entry.modifiedAt = payload.updatedAt;
         }
       } catch (error) {
-        if (error.status === 404 || error.status === 410) {
+        if (isGone(error)) {
           entry.dead = true;
         } else {
           console.warn('Could not fetch a shared chart:', error);
@@ -5287,7 +5909,9 @@
       } catch (error) {
         console.warn('Could not remember the shared chart with Google:', error);
         if (direct) {
-          showToast(`Added “${settled.title}” to Shared with me, but Google could not remember it yet.`);
+          showToast(accountCapacityMessage(error,
+            `Added “${settled.title}” to Shared with me, but Google remembering storage is full, so Google could not remember it. Remove remembered libraries or shared charts you no longer need, then try again.`,
+            `Added “${settled.title}” to Shared with me, but Google could not remember it yet.`));
         }
         return settled;
       }
@@ -5391,7 +6015,7 @@
       ({ payload, chart: fetchedChart } = await fetchCollabChart(
         entry.id, entry.key, sharedChartId(entry.id)));
     } catch (error) {
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         entry.dead = true;
         if (appMode === 'collab' && collabSession
           && collabSession.id === entry.id) {
@@ -5795,8 +6419,8 @@
       }
     } catch (error) {
       console.warn('Remove shared chart from Google account failed:', error);
-      showRemoveSharedError(serverErrorMessage(error,
-        'Could not remove it from your Google account. Check your connection and try again.'));
+      showRemoveSharedError(
+        'Could not remove it from your Google account. Check your connection and try again.');
       return;
     } finally {
       accountRemovalInFlight = null;
@@ -6028,6 +6652,10 @@
   // same state in slightly different record text (chart data
   // round-trips), so basedOn/history comparisons use content,
   // not text.
+  // Keys are whole record JSON texts, so the cache is
+  // cleared wholesale past a small bound rather than
+  // retaining every record version a session has seen.
+  const CONTENT_HASH_CACHE_MAX_ENTRIES = 50;
   const contentHashCache = new Map();
   function recordContentHash(record) {
     if (!record) return syncHash('');
@@ -6047,7 +6675,9 @@
       Object.entries(record.history || {}).sort()
         .map(([id, stack]) => [id, stack.undo, stack.redo])
     ]));
-    if (contentHashCache.size > 50) contentHashCache.clear();
+    if (contentHashCache.size > CONTENT_HASH_CACHE_MAX_ENTRIES) {
+      contentHashCache.clear();
+    }
     contentHashCache.set(text, hash);
     return hash;
   }
@@ -6252,7 +6882,7 @@
     }
     const deletedFor = (keep) => [...cacheDeleted]
       .filter(([, entry]) => entry.keep === keep)
-      .slice(-50)
+      .slice(-DELETED_LIBRARY_TOMBSTONE_MAX)
       .map(([code, entry]) => ({
         code, reason: normalizeDeadReason(entry.reason)
       }));
@@ -7250,7 +7880,7 @@
   function applyLibraryPayload(payload, { mergeCharts = [], keepActiveId = null, savedBaselines = null } = {}) {
     const entries = new Map();
     const charts = [];
-    for (const item of (payload.charts || []).slice(0, 100)) {
+    for (const item of payload.charts || []) {
       const chart = chartFromData(item.data, item.id);
       if (!chart) continue;
       charts.push(chart);
@@ -7268,7 +7898,8 @@
     library.entries = entries;
     library.modifiedAt = latestTimestamp(library.modifiedAt,
       payload.modifiedAt, library.baseUpdatedAt);
-    library.name = String(payload.name || 'My charts').slice(0, 200);
+    library.name = String(payload.name || 'My charts')
+      .slice(0, LIMITS.maxLibraryNameLength);
     savedCharts = savedBaselines
       ? new Map(Object.entries(savedBaselines)
         .filter(([id, value]) => typeof value === 'string'
@@ -7357,7 +7988,7 @@
     } catch (error) {
       console.warn('Reload failed:', error);
       if (library !== target) return false;
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         library.dead = true;
         library.changedElsewhere = false;
         writeLibraryCache();
@@ -7437,7 +8068,7 @@
       }
       payload = await put(force);
     } catch (error) {
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         if (!targetLibrary) throw error;
         markDead();
         return false;
@@ -7515,7 +8146,7 @@
         if (library === targetLibrary) library.name = payloadObject.name;
         payload = await put(true);
       } catch (retryError) {
-        if (retryError.status === 404 || retryError.status === 410) {
+        if (isGone(retryError)) {
           markDead();
           return false;
         }
@@ -7555,7 +8186,7 @@
       try {
         latest = await fetchLibrary(target.code);
       } catch (error) {
-        if (error.status === 404 || error.status === 410) {
+        if (isGone(error)) {
           target.dead = true;
           if (library === target) {
             target.changedElsewhere = false;
@@ -7578,7 +8209,7 @@
         });
       } catch (error) {
         if (error.status === 409) continue; // someone saved again; re-merge
-        if (error.status === 404 || error.status === 410) target.dead = true;
+        if (isGone(error)) target.dead = true;
         throw error;
       }
       return { changed: true, payload: latest.payload,
@@ -7660,7 +8291,7 @@
         try {
           updatedAt = await putCollabChart(entry.collab, chart, entry.collabUpdatedAt);
         } catch (error) {
-          if (error.status !== 404 && error.status !== 410) throw error;
+          if (!isGone(error)) throw error;
           // Sharing was stopped elsewhere; the library save
           // stands, the stale entry goes.
           const deadCollabId = entry.collab.id;
@@ -8095,7 +8726,10 @@
       }
     }
     elements.collabNote.textContent = 'Creating collaboration link…';
-    const key = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    // The collaboration key is 16 random bytes: the AES key
+    // for this one chart, carried only in the link fragment.
+    const key = bytesToBase64Url(crypto.getRandomValues(
+      new Uint8Array(Core.LINK_FORMAT.collabKeyBytes)));
     const ownerSecret = randomCode();
     const payload = await encryptCollabChart(key, source);
     const { id } = await storeRequest('collab', null, 'POST', {
@@ -8166,6 +8800,8 @@
     try {
       await deleteCollabObject(entry.collab);
     } catch (error) {
+      // Already deleted is success here; a collaboration
+      // object is hard-deleted, so gone reads as 404 only.
       if (error.status !== 404) {
         console.warn('Stop sharing failed:', error);
         showToast(serverErrorMessage(error, 'Could not stop sharing. Check your connection.'));
@@ -8208,7 +8844,7 @@
     try {
       payload = await storeRequest('collab', entry.collab.id, 'GET');
     } catch (error) {
-      if (error.status !== 404 && error.status !== 410) throw error;
+      if (!isGone(error)) throw error;
       // The link this tab knows is dead: sharing was stopped,
       // or stopped and recreated elsewhere. Adopt the server
       // library's current entry instead of showing a dead link.
@@ -8223,7 +8859,7 @@
           targetLibrary.changedElsewhere = true;
         }
       } catch (fetchError) {
-        if (fetchError.status === 404 || fetchError.status === 410) {
+        if (isGone(fetchError)) {
           targetLibrary.dead = true;
         }
       }
@@ -8295,7 +8931,7 @@
     } catch (error) {
       console.warn('Collaboration save failed:', error);
       lastSaveError = error;
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         collabSession.dead = true;
         const entry = sharedEntries.get(collabSession.id);
         if (entry) entry.dead = true;
@@ -8303,7 +8939,7 @@
         writeSharedCollection();
       }
       if (!quiet) {
-        showToast(error.status === 404 || error.status === 410
+        showToast(isGone(error)
           ? 'This sharing link no longer works — sharing may have been stopped.'
           : serverErrorMessage(error, 'Could not save. Check your connection; your changes are still here.'));
       }
@@ -8409,7 +9045,7 @@
       ({ payload, chart: fetchedChart } = await fetchCollabChart(
         stored.id, stored.key, stored.chart.id));
     } catch (error) {
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         collabSession.dead = true; // render() must not re-persist it
         const entry = sharedEntries.get(stored.id);
         if (entry) {
@@ -8718,7 +9354,9 @@
     if (!response.ok) {
       const error = new Error(response.status === 429
         ? 'Too many requests right now. Wait a bit and try again.'
-        : `Account server returned ${response.status}`);
+        : response.status === 413
+          ? 'Google remembering storage is full.'
+          : `Account server returned ${response.status}`);
       error.status = response.status;
       error.data = data;
       throw error;
@@ -8784,7 +9422,7 @@
           payload, saved, dead: false, history: {}
         });
       } catch (error) {
-        if (error.status === 404 || error.status === 410) deadCodes.push(entry.code);
+        if (isGone(error)) deadCodes.push(entry.code);
         else console.warn('Could not open a remembered library:', error);
       }
     }
@@ -8843,7 +9481,9 @@
           await rememberLibraryWithAccount(code, 'My Library');
         } catch (error) {
           console.warn('Could not remember the new library with Google:', error);
-          showToast('Created “My Library,” but Google could not remember its link. Save the link from Share… in the library switcher.');
+          showToast(accountCapacityMessage(error,
+            'Created “My Library,” but Google remembering storage is full, so Google could not remember its link. Save the link from Share… in the library switcher, and remove remembered libraries or shared charts you no longer need.',
+            'Created “My Library,” but Google could not remember its link. Save the link from Share… in the library switcher.'));
           return { data, autoCreated };
         }
         showToast('Created “My Library.”');
@@ -8941,19 +9581,27 @@
           pendingChart: pendingChart && pendingChart.chart
         });
         let remembered = false;
+        let rememberCapacityFull = false;
         try {
           remembered = await rememberLibraryWithAccount(code, name);
         } catch (error) {
+          rememberCapacityFull = Boolean(error && error.status === 413);
           console.warn('Could not remember the new library with Google:', error);
         }
         await finishPendingLibraryChart(code, pendingChart, name);
-        showBookmarkStep(code, { remembered });
+        showBookmarkStep(code, { remembered, rememberCapacityFull });
       } else if (!syncResult || !syncResult.autoCreated) {
         showToast(identityUser.email
           ? `Signed in as ${identityUser.email}. Your library links are remembered.`
           : 'Signed in with Google. Your library links are remembered.');
       }
     } catch (error) {
+      if (error && error.status === 413) {
+        console.warn('Google remembering storage is full:', error);
+        render();
+        showToast('Signed in with Google, but Google remembering storage is full, so some links could not be remembered. Remove remembered libraries or shared charts you no longer need. Your magic links still work.');
+        return true;
+      }
       console.warn('Google sign-in failed:', error);
       clearIdentitySession();
       render();
@@ -9120,7 +9768,8 @@
     return `mailto:?subject=${encodeURIComponent(`Seating chart library link: ${name}`)}`
       + `&body=${encodeURIComponent(`${name} chart library: ${link}\n\nAnyone with this link can open and change the library, so keep it private.`)}`;
   }
-  function showBookmarkStep(code, { remembered = false } = {}) {
+  function showBookmarkStep(code,
+    { remembered = false, rememberCapacityFull = false } = {}) {
     resetCopyButtons(elements.bookmarkDialog);
     closeDialog(elements.saveLibraryDialog);
     closeDialog(elements.manageLibraryDialog);
@@ -9134,7 +9783,10 @@
     const intro = document.createElement('span');
     intro.textContent = remembered
       ? `You’re signed in with Google, so “${name}” will be there when you sign in again. Saving the link yourself is still a good backup. The magic link works for anyone, even if they’re not signed in, so keep it private.`
-      : 'This magic link is permanent, unless you delete the library. It is the only way back into your library. ';
+      : (rememberCapacityFull
+        ? 'Google remembering storage is full, so Google could not remember this link. '
+        : '')
+        + 'This magic link is permanent, unless you delete the library. It is the only way back into your library. ';
     elements.bookmarkIntro.append(intro);
     if (!remembered) {
       const strong = document.createElement('strong');
@@ -9304,7 +9956,7 @@
       console.warn('Open library failed:', error);
       showLibraryLinkError(error.unavailable
         ? 'Library links need the hosted web version.'
-        : error.status === 404 || error.status === 410
+        : isGone(error)
           ? 'That library link no longer works — the library may have been deleted.'
           : serverErrorMessage(error, 'Could not open that library. Check the link and your connection.'));
     } finally {
@@ -9326,7 +9978,8 @@
       showSaveLibraryError('Wait for the save to finish, then create the library.');
       return;
     }
-    const name = elements.libraryNameInput.value.trim() || 'My charts';
+    const name = (elements.libraryNameInput.value.trim() || 'My charts')
+      .slice(0, LIMITS.maxLibraryNameLength);
     if (rememberWithGoogle && !identityUser) {
       // Sign in first; the pending intent finishes the create
       // when Google sends the browser back.
@@ -9350,7 +10003,9 @@
           remembered = await rememberLibraryWithAccount(code, name);
         } catch (error) {
           console.warn('Could not remember the new library with Google:', error);
-          showToast('Library created, but Google could not remember its link. Save the link yourself.');
+          showToast(accountCapacityMessage(error,
+            'Library created, but Google remembering storage is full, so Google could not remember its link. Save the link yourself, and remove remembered libraries or shared charts you no longer need.',
+            'Library created, but Google could not remember its link. Save the link yourself.'));
         }
       }
       await finishPendingLibraryChart(code, undefined, name);
@@ -9400,7 +10055,8 @@
   async function saveManageRename() {
     const record = manageRecord();
     if (!record || !manageRenaming) return;
-    const name = elements.libraryManageNameInput.value.trim() || 'My charts';
+    const name = (elements.libraryManageNameInput.value.trim()
+      || 'My charts').slice(0, LIMITS.maxLibraryNameLength);
     const previous = record.payload.name || 'My charts';
     if (name === previous) { cancelManageRename(); return; }
     elements.libraryManageNameSaveButton.disabled = true;
@@ -9439,7 +10095,7 @@
       render();
       // Stay in rename mode with the typed name for retry;
       // Cancel restores the saved name.
-      showLibraryManageError(error.status === 404 || error.status === 410
+      showLibraryManageError(isGone(error)
         ? 'That library link no longer works — the library may have been deleted.'
         : serverErrorMessage(error, 'Could not save the name. Check your connection.'));
       elements.libraryManageNameInput.focus();
@@ -9463,7 +10119,7 @@
       try {
         latestPayload = (await fetchLibrary(record.code)).payload;
       } catch (error) {
-        if (error.status === 404 || error.status === 410) {
+        if (isGone(error)) {
           const wasActive = appMode === 'library' && library && library.code === record.code;
           libraries.delete(record.code);
           noteCacheDeletion(record.code, record.keep);
@@ -9530,7 +10186,7 @@
           await deleteCollabObject(collab);
           deletedCollabs += 1;
         } catch (error) {
-          if (error.status === 404 || error.status === 410) deletedCollabs += 1;
+          if (isGone(error)) deletedCollabs += 1;
           else failedCollabs += 1;
         }
       }
@@ -10119,7 +10775,7 @@
     try {
       payload = (await fetchLibrary(code)).payload;
     } catch (error) {
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         return { alreadyGone: true, failedCollabs: 0 };
       }
       throw error;
@@ -10136,7 +10792,7 @@
       try {
         await deleteCollabObject(collab);
       } catch (error) {
-        if (error.status !== 404 && error.status !== 410) failedCollabs += 1;
+        if (!isGone(error)) failedCollabs += 1;
       }
     }
     const { id } = await libraryIdAndKey(code);
@@ -10255,7 +10911,7 @@
       }
     } catch (error) {
       if (library !== target) return;
-      if (error.status === 404 || error.status === 410) {
+      if (isGone(error)) {
         target.dead = true;
         target.changedElsewhere = false;
         writeLibraryCache();
@@ -10275,7 +10931,9 @@
   function parseHashLink(hash) {
     return {
       libraryMatch: hash.match(/^#library=([A-Za-z0-9_-]+)$/),
-      collabMatch: hash.match(/^#c=([A-Za-z0-9]{10})\.([A-Za-z0-9_-]{22})$/),
+      collabMatch: hash.match(new RegExp(
+        `^#c=([A-Za-z0-9]{${Core.LINK_FORMAT.collabIdLength}})`
+        + `\.([A-Za-z0-9_-]{${Core.LINK_FORMAT.collabKeyLength}})$`)),
       shareMatch: /^#chart=[A-Za-z0-9_-]+$/.test(hash)
     };
   }
@@ -10370,7 +11028,7 @@
         }
       } catch (error) {
         console.warn('Open library link failed:', error);
-        showToast(error.status === 404 || error.status === 410
+        showToast(isGone(error)
           ? 'That library link no longer works — the library may have been deleted.'
           : serverErrorMessage(error, 'Could not open that library. Check your connection.'));
         render();
@@ -10402,7 +11060,7 @@
       } catch (error) {
         console.warn('Open collaboration link failed:', error);
         clearCollabSession();
-        showToast(error.status === 404 || error.status === 410
+        showToast(isGone(error)
           ? 'That sharing link no longer works — sharing may have been stopped.'
           : serverErrorMessage(error, 'That sharing link could not be read.'));
         render();

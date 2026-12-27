@@ -5,16 +5,31 @@
 // key, or any chart contents. Stopping sharing proves ownership with
 // a secret whose hash was stored when the collaboration link was made.
 import { getStore } from '@netlify/blobs';
-import { categoryFor, json, randomId, rateLimited } from './lib/shared.mjs';
+import {
+  COLLAB_ID_PATTERN, LIBRARY_ID_PATTERN, OWNER_HASH_PATTERN,
+  categoryFor, json, randomId, rateLimited, seatingStore
+} from './lib/shared.mjs';
 
+// Encrypted-payload ceilings in base64url characters: a
+// library holds many charts, a collaboration object one, and
+// both caps sit far above real payloads while bounding what
+// one link can make the store hold.
 const LIMITS = { library: 2_000_000, collab: 1_000_000 };
-const ID_PATTERNS = { library: /^[0-9a-f]{32}$/, collab: /^[A-Za-z0-9]{10}$/ };
+const ID_PATTERNS = { library: LIBRARY_ID_PATTERN, collab: COLLAB_ID_PATTERN };
+// The client sends a 12-byte AES-GCM IV (16 base64url
+// characters); the cap leaves room for a longer IV without
+// accepting arbitrary blobs in its place.
+const MAX_IV_LENGTH = 64;
+// ID allocation retries: a collision at 62^10 IDs is
+// vanishingly unlikely, so a few attempts only ever cover a
+// store hiccup, and failure is reported, not looped on.
+const ID_ALLOCATION_ATTEMPTS = 5;
 
 function validPayload(payload, limit) {
   return payload
     && payload.version === 1
     && typeof payload.updatedAt === 'string'
-    && typeof payload.iv === 'string' && payload.iv.length <= 64
+    && typeof payload.iv === 'string' && payload.iv.length <= MAX_IV_LENGTH
     && typeof payload.data === 'string' && payload.data.length <= limit;
 }
 
@@ -27,13 +42,16 @@ async function sha256Hex(text) {
 
 // Some @netlify/blobs versions resolve setJSON to undefined instead of
 // { modified, etag }; verify by reading back in that case. Returns
-// true when the value was stored, false when onlyIfNew refused it.
+// true only when the value is known to be stored: false when
+// onlyIfNew refused it, and false when the read-back does not show
+// it, so a silently lost write is never reported as success.
 async function setVerified(store, key, value, options) {
   const result = await store.setJSON(key, value, options);
   if (result && typeof result.modified === 'boolean') return result.modified;
   const stored = await store.get(key, { type: 'json' });
   return Boolean(stored && stored.data === value.data && stored.iv === value.iv
-    && stored.updatedAt === value.updatedAt);
+    && stored.updatedAt === value.updatedAt
+    && stored.deleted === value.deleted);
 }
 
 export default async (request, context) => {
@@ -41,9 +59,12 @@ export default async (request, context) => {
   if (limited) return limited;
   const params = new URL(request.url).searchParams;
   const kind = params.get('kind') || '';
-  if (!LIMITS[kind]) return json({ error: 'bad kind' }, 400);
+  // hasOwn, not a plain lookup: LIMITS['constructor'] and friends
+  // find Object.prototype members, which would slip a bogus kind
+  // past this check and throw on the ID pattern lookup below.
+  if (!Object.hasOwn(LIMITS, kind)) return json({ error: 'bad kind' }, 400);
   const limit = LIMITS[kind];
-  const store = getStore({ name: 'seating-chart-store', consistency: 'strong' });
+  const store = seatingStore(getStore);
 
   // Creating a collaboration object allocates its ID here so the
   // owner secret hash is attached before anyone can write to it.
@@ -54,10 +75,10 @@ export default async (request, context) => {
     let body;
     try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
     if (!validPayload(body && body.payload, limit)
-      || !/^[0-9a-f]{64}$/.test(body.ownerHash || '')) {
+      || !OWNER_HASH_PATTERN.test(body.ownerHash || '')) {
       return json({ error: 'bad payload' }, 400);
     }
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (let attempt = 0; attempt < ID_ALLOCATION_ATTEMPTS; attempt += 1) {
       const id = randomId();
       const stored = await setVerified(
         store, `collab/${id}`, { ...body.payload, ownerHash: body.ownerHash },
@@ -106,7 +127,12 @@ export default async (request, context) => {
     const value = existing && existing.ownerHash
       ? { ...body.payload, ownerHash: existing.ownerHash }
       : body.payload;
-    await setVerified(store, key, value);
+    // The client marks the chart saved on a 200, so a write that
+    // did not land must say so instead of stranding the only copy
+    // of the change in a tab that believes it saved.
+    if (!await setVerified(store, key, value)) {
+      return json({ error: 'could not store' }, 503);
+    }
     return json({ ok: true, updatedAt: body.payload.updatedAt });
   }
 
@@ -114,7 +140,12 @@ export default async (request, context) => {
     if (kind === 'library') {
       // Tombstone, not a hard delete: other devices holding the old
       // link learn it was replaced instead of resurrecting it.
-      await store.setJSON(key, { deleted: true, updatedAt: new Date().toISOString() });
+      // Verified like a save: a tombstone that never landed would
+      // leave the link live after its owner was told it is gone.
+      const tombstone = { deleted: true, updatedAt: new Date().toISOString() };
+      if (!await setVerified(store, key, tombstone)) {
+        return json({ error: 'could not store' }, 503);
+      }
       return json({ ok: true });
     }
     let body;
@@ -126,6 +157,13 @@ export default async (request, context) => {
       return json({ error: 'forbidden' }, 403);
     }
     await store.delete(key);
+    // delete resolves void whether or not the object went away,
+    // so read back (the store is strongly consistent): a lost
+    // delete reported as success would leave the collaboration
+    // link live after its owner was told sharing stopped.
+    if (await store.get(key, { type: 'json' })) {
+      return json({ error: 'could not delete' }, 503);
+    }
     return json({ ok: true });
   }
 

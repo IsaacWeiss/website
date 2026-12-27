@@ -6,6 +6,111 @@
   'use strict';
 
   const VIEWBOX = { width: 1200, height: 760 };
+
+  // One home for chart geometry. Layout positions (seat and
+  // stand centers, row radii) are computed from the base chair
+  // size and never from the seat-size setting: seat size scales
+  // only the drawn chair symbol and its label, so enlarging
+  // chairs makes symbols overlap in place instead of reflowing
+  // the chart (browser zoom is what scales everything).
+  const BASE_CHAIR_SIZE = 44;
+  const PODIUM_WIDTH = 120;
+  const PODIUM_HEIGHT = 80;
+  const STAND_SIZE = 23;
+  const GEOMETRY = Object.freeze({
+    baseChairSize: BASE_CHAIR_SIZE,
+    baseChairHalf: BASE_CHAIR_SIZE / 2,
+    podiumWidth: PODIUM_WIDTH,
+    podiumHeight: PODIUM_HEIGHT,
+    podiumHalfWidth: PODIUM_WIDTH / 2,
+    podiumHalfHeight: PODIUM_HEIGHT / 2,
+    // The podium center sits this far down the viewBox, leaving
+    // the arc rows the space above it.
+    podiumCenterY: 680,
+    standSize: STAND_SIZE,
+    standHalf: STAND_SIZE / 2,
+    // Gap between the podium edge and the podium stand's box.
+    podiumStandGap: 2.5,
+    podiumStandOffset: PODIUM_HEIGHT / 2 + STAND_SIZE / 2 + 2.5,
+    // Row lines run this far past the end chairs' edges.
+    rowLineProtrusion: 12,
+    rowLineExtension: BASE_CHAIR_SIZE / 2 + 12,
+    // Rows stack at up to two chair widths per row, and never
+    // closer than one chair width plus a small clearance.
+    maxRowRadiusStep: BASE_CHAIR_SIZE * 2,
+    minRowRadiusStep: BASE_CHAIR_SIZE + 4,
+    // Adjacent arc chairs keep at least this much arc between
+    // centers: one chair width plus clearance, so base-size
+    // chairs never overlap along the arc.
+    minArcChairSpacing: BASE_CHAIR_SIZE + 12,
+    frontRadiusMin: 150,
+    backRadiusMax: 532,
+    straightSpan: 902,
+    // Stand centers sit in front of their chairs: toward the
+    // podium along the arc, or below a straight row.
+    arcStandInset: 42,
+    straightStandOffset: 38,
+    // A stand never crosses inside this radius from the podium
+    // center, however tight the front arc gets.
+    minStandRadius: 80
+  });
+
+  // The drawn chair symbol at a seat-size percentage. This is
+  // the only place seat size enters geometry, and it sizes the
+  // symbol only; centers come from GEOMETRY alone.
+  function chairSymbolSize(seatSize) {
+    return GEOMETRY.baseChairSize * seatSize / 100;
+  }
+
+  // One home for chart limits, consumed by the UI, import,
+  // and normalization alike so no path silently cuts what
+  // another path accepted; export preserves text whole and
+  // the limits bite on the way back in. The title limit is
+  // the same wherever a chart title travels (chart, shared
+  // entry, remembered link); a library name is a different
+  // string with its own shorter limit.
+  const LIMITS = Object.freeze({
+    maxRows: 16,
+    maxChairsPerRow: 40,
+    maxLabelsPerRow: 200,
+    maxLabelLength: 500,
+    maxTitleLength: 500,
+    maxNotesLength: 20000,
+    maxLibraryNameLength: 200,
+    minSeatSize: 50,
+    maxSeatSize: 200,
+    defaultSeatSize: 100,
+    minLabelSize: 8,
+    maxLabelSize: 32,
+    defaultLabelSize: 15
+  });
+
+  // Link formats. Byte counts are the entropy; character
+  // lengths are their base64url encodings without padding
+  // (ceil(bytes * 8 / 6) characters), except the collaboration
+  // ID, which the server allocates from a 62-character
+  // alphabet, and the hex digests.
+  const base64UrlLength = (bytes) => Math.ceil(bytes * 8 / 6);
+  const LINK_FORMAT = Object.freeze({
+    libraryCodeBytes: 32,
+    libraryCodeLength: base64UrlLength(32),
+    collabKeyBytes: 16,
+    collabKeyLength: base64UrlLength(16),
+    collabIdLength: 10,
+    // First 16 bytes of the library code's SHA-256, as hex:
+    // the server-side address of a library object.
+    libraryIdHexLength: 32,
+    // Full SHA-256 of the collaboration owner secret, as hex.
+    ownerHashHexLength: 64,
+    bgrecoIdLength: 32
+  });
+  const LINK_PATTERNS = Object.freeze({
+    libraryCode: new RegExp(
+      `^[A-Za-z0-9_-]{${LINK_FORMAT.libraryCodeLength}}$`),
+    collabId: new RegExp(`^[A-Za-z0-9]{${LINK_FORMAT.collabIdLength}}$`),
+    collabKey: new RegExp(
+      `^[A-Za-z0-9_-]{${LINK_FORMAT.collabKeyLength}}$`)
+  });
   const DEFAULT_SLOT = Object.freeze({
     hidden: false,
     color: '#000000',
@@ -28,7 +133,7 @@
   }
 
   function chairsInRow(row) {
-    return clampInteger(row && row.count, 0, 40, 0);
+    return clampInteger(row && row.count, 0, LIMITS.maxChairsPerRow, 0);
   }
 
   function getSlot(chart, rowIndex, columnIndex) {
@@ -49,29 +154,30 @@
     const activePosition = new Map(activeIndices.map((index, position) => [index, position]));
 
     // Anchor from the front: the front row sits near the podium and
-    // rows stack backward at up to 88 per row, compressing only when
-    // the back row would pass radius 532. The front radius grows
-    // when an arc row has enough chairs that a smaller radius would
-    // crowd them: adjacent arc chairs keep at least 56 units of arc
-    // between centers (44-unit chairs, so no overlap).
-    const backRadius = 532;
-    const maxRadiusStep = 88;
-    let frontRadius = 150;
+    // rows stack backward at up to GEOMETRY.maxRowRadiusStep per
+    // row, compressing only when the back row would pass
+    // GEOMETRY.backRadiusMax. The front radius grows when an arc
+    // row has enough chairs that a smaller radius would crowd
+    // them below GEOMETRY.minArcChairSpacing of arc per chair.
+    const maxRadiusStep = GEOMETRY.maxRowRadiusStep;
+    let frontRadius = GEOMETRY.frontRadiusMin;
     activeIndices.forEach((rowIndex, position) => {
       if (position >= rowCount - straightCount) return;
       const count = chairsInRow(rows[rowIndex]);
-      const needed = (56 * Math.max(0, count - 1)) / Math.PI - position * maxRadiusStep;
+      const needed = (GEOMETRY.minArcChairSpacing
+        * Math.max(0, count - 1)) / Math.PI - position * maxRadiusStep;
       frontRadius = Math.max(frontRadius, needed);
     });
     const radiusStep = rowCount === 1
       ? 0
-      : Math.min(maxRadiusStep, Math.max(48, (backRadius - frontRadius) / (rowCount - 1)));
+      : Math.min(maxRadiusStep, Math.max(GEOMETRY.minRowRadiusStep,
+        (GEOMETRY.backRadiusMax - frontRadius) / (rowCount - 1)));
     // Straight rows always span the same fixed endpoints, regardless of
     // chair counts in straight or curved rows. A row with fewer chairs
     // gets wider spacing; a row with more chairs gets tighter spacing.
     // (A single-chair straight row is centered; it has no endpoints.)
-    const straightSpan = 902;
-    const podium = { x: VIEWBOX.width / 2, y: 680 };
+    const straightSpan = GEOMETRY.straightSpan;
+    const podium = { x: VIEWBOX.width / 2, y: GEOMETRY.podiumCenterY };
 
     const result = rows.map((row, rowIndex) => {
       const count = chairsInRow(row);
@@ -93,7 +199,7 @@
           x = VIEWBOX.width / 2 + (columnIndex - (count - 1) / 2) * rowSpacing;
           y = podium.y - radius;
           standX = x;
-          standY = y + 38;
+          standY = y + GEOMETRY.straightStandOffset;
         } else {
           // Arc rows are full semicircles centered on the podium, so the
           // ends of every arc align on the podium's horizontal diameter.
@@ -105,7 +211,8 @@
           y = podium.y - radius * Math.cos(theta);
           rotation = theta * 180 / Math.PI;
 
-          const inwardRadius = Math.max(80, radius - 42);
+          const inwardRadius = Math.max(GEOMETRY.minStandRadius,
+            radius - GEOMETRY.arcStandInset);
           standX = podium.x + inwardRadius * Math.sin(theta);
           standY = podium.y - inwardRadius * Math.cos(theta);
         }
@@ -323,7 +430,8 @@
       const url = new URL(String(value || '').trim());
       if (url.protocol !== 'https:') return null;
       if (!['bgreco.net', 'www.bgreco.net'].includes(url.hostname.toLowerCase())) return null;
-      const match = url.pathname.match(/^\/band\/([0-9a-f]{32})\/?$/i);
+      const match = url.pathname.match(new RegExp(
+        `^/band/([0-9a-f]{${LINK_FORMAT.bgrecoIdLength}})/?$`, 'i'));
       if (!match) return null;
       return {
         id: match[1].toLowerCase(),
@@ -374,7 +482,8 @@
     if (!data || typeof data !== 'object' || !Array.isArray(data.rows)) return null;
     if (!('chairs' in data) && !('labels' in data) && !('straightRows' in data)) return null;
 
-    const rowCounts = data.rows.slice(0, 16).map((count) => clampInteger(count, 0, 40, 0));
+    const rowCounts = data.rows.slice(0, LIMITS.maxRows)
+      .map((count) => clampInteger(count, 0, LIMITS.maxChairsPerRow, 0));
     if (!rowCounts.length) return null;
     const labelsByRow = Array.isArray(data.labels) ? data.labels : [];
     const fontSizes = Array.isArray(data.customRowFontSizes) ? data.customRowFontSizes : [];
@@ -382,11 +491,12 @@
       const rawLabels = labelsByRow[rowIndex];
       let labels = [];
       if (Array.isArray(rawLabels)) {
-        labels = rawLabels.slice(0, 200).map((label) => String(label ?? '')
-          .replace(/\\n/g, '%')
-          .replace(/<br\s*\/?>/gi, '%')
-          .replace(/\r\n|\r|\n/g, '%')
-          .slice(0, 500));
+        labels = rawLabels.slice(0, LIMITS.maxLabelsPerRow)
+          .map((label) => String(label ?? '')
+            .replace(/\\n/g, '%')
+            .replace(/<br\s*\/?>/gi, '%')
+            .replace(/\r\n|\r|\n/g, '%')
+            .slice(0, LIMITS.maxLabelLength));
         // In bgreco, an empty label array still suppresses seat numbers.
         // A single blank label has that effect in this app's model.
         if (labels.length === 0) labels = [''];
@@ -397,8 +507,10 @@
         count,
         labels,
         labelSize: Number.isFinite(factor) && factor > 0
-          ? Number(clamp(baseFontSize * factor * rowScale(rowCounts.length), 8, 32, 15).toFixed(2))
-          : 15
+          ? Number(clamp(baseFontSize * factor * rowScale(rowCounts.length),
+            LIMITS.minLabelSize, LIMITS.maxLabelSize,
+            LIMITS.defaultLabelSize).toFixed(2))
+          : LIMITS.defaultLabelSize
       };
     });
 
@@ -431,10 +543,11 @@
       }
     });
 
-    const title = String(data.title || 'Imported bgreco chart').slice(0, 500);
+    const title = String(data.title || 'Imported bgreco chart')
+      .slice(0, LIMITS.maxTitleLength);
     return {
       title,
-      notes: normalizeNewlines(data.notes).slice(0, 20000),
+      notes: normalizeNewlines(data.notes).slice(0, LIMITS.maxNotesLength),
       rows,
       straightRows: clampInteger(data.straightRows, 0, rows.length, 0),
       showNumbers: data.showNumbers !== false,
@@ -446,7 +559,9 @@
       sharedStands,
       flip: Boolean(data.flip),
       // bgreco labels remain horizontal while chair squares follow the arc.
-      seatSize: clampInteger(Number(data.customScale || 1) * rowScale(rowCounts.length) * 100, 50, 200, 100),
+      seatSize: clampInteger(
+        Number(data.customScale || 1) * rowScale(rowCounts.length) * 100,
+        LIMITS.minSeatSize, LIMITS.maxSeatSize, LIMITS.defaultSeatSize),
       podiumEnabled: Boolean(data.showPodium),
       podiumStand: data.showPodiumStand !== false,
       slots
@@ -454,7 +569,7 @@
   }
 
   function chartToBgrecoData(chart) {
-    const rows = chart.rows.slice(0, 16);
+    const rows = chart.rows.slice(0, LIMITS.maxRows);
     let hasChairData = false;
     const chairs = rows.map((row, rowIndex) => {
       const count = chairsInRow(row);
@@ -492,13 +607,21 @@
       version: 6,
       colorChairs: chart.colorChairs !== false,
       colorLabels: chart.colorLabels !== false,
-      customScale: clamp(Number(chart.seatSize || 100) / (100 * rowScale(rows.length)), 0.5, 2, 1),
+      customScale: clamp(
+        Number(chart.seatSize || LIMITS.defaultSeatSize)
+          / (100 * rowScale(rows.length)),
+        LIMITS.minSeatSize / 100, LIMITS.maxSeatSize / 100, 1),
       flip: Boolean(chart.flip),
       letterRows: Boolean(chart.rowLetters),
       restartNumbering: Boolean(chart.restartNumbers),
       showNumbers: chart.showNumbers !== false,
       showStands: Boolean(chart.showStands),
       straightRows: clampInteger(chart.straightRows, 0, rows.length, 0),
+      // Export does not truncate title, notes, or labels:
+      // the limits bite on import and normalization, and
+      // the UI stops typing at them, so an in-app chart is
+      // never over a limit and a foreign over-long chart
+      // exports whole rather than losing text silently.
       title: String(chart.title || ''),
       notes: normalizeNewlines(chart.notes),
       showPodium: Boolean(chart.podiumEnabled),
@@ -513,7 +636,10 @@
       )),
       customRowFontSizes: rows.map((row) => (
         Array.isArray(row.labels) && row.labels.length
-          ? Number((clamp(Number(row.labelSize) || 15, 8, 32, 15) / ((chart.rowLetters ? 14 : 16) * rowScale(rows.length))).toFixed(4))
+          ? Number((clamp(Number(row.labelSize) || LIMITS.defaultLabelSize,
+              LIMITS.minLabelSize, LIMITS.maxLabelSize,
+              LIMITS.defaultLabelSize)
+            / ((chart.rowLetters ? 14 : 16) * rowScale(rows.length))).toFixed(4))
           : null
       ))
     };
@@ -533,6 +659,11 @@
 
   return {
     VIEWBOX,
+    GEOMETRY,
+    LIMITS,
+    LINK_FORMAT,
+    LINK_PATTERNS,
+    chairSymbolSize,
     DEFAULT_SLOT,
     clamp,
     clampInteger,
