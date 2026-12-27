@@ -51,8 +51,21 @@
   /* The Sync card's preferred width: its library and
      collaboration rows span both button columns, so content
      alone would collapse it far below the width its library
-     name needs. The other strip tracks size from content. */
+     name needs. */
   --strip-sync-width: 312px;
+  /* Sync's track floor: enough for Open/Create library at
+     the smallest strip font, below the preferred width so
+     the card can still give room back as the column
+     narrows (the library name truncates above this). */
+  --strip-sync-floor: 17em;
+  /* Export's preferred width and floor: at the preferred
+     width its two equal columns give buttons comparable
+     in width to Sync's, so the two cards share a rhythm;
+     the floor lets the track give room back as the column
+     narrows, where the smaller strip fonts keep the
+     labels fitting. */
+  --strip-export-width: 292px;
+  --strip-export-floor: 17em;
   --banner-width: 420px;
   --strip-gap: 6px;
   --card-padding: 6px;
@@ -206,8 +219,16 @@ textarea { resize: vertical; line-height: 1.45; }
    only below that does the strip change shape (the container
    queries further down). Labels never wrap or clip; the one
    truncation is the library name, which ellipsizes by design
-   while "(unsaved)" beside it never does. Sync alone keeps a
-   preferred width above its content (see --strip-sync-width).
+   while "(unsaved)" beside it never does. Export and Sync
+   keep preferred widths above their content (see
+   --strip-export-width and --strip-sync-width).
+   The card floors live on these tracks, not on the cards:
+   the button grid inside each card is shrinkable (below),
+   which collapses the card's own min-content to rail plus
+   padding, so Export's and Sync's floors are
+   --strip-export-floor and --strip-sync-floor, under
+   preferred widths that give both cards' buttons the
+   same breathing room.
    The guest slot's floor is undo/redo plus a two-line note
    (76px of buttons, gaps, and padding, then 22ch of note);
    its ceiling is the note's own one-line width. */
@@ -215,15 +236,15 @@ textarea { resize: vertical; line-height: 1.45; }
   position: relative; display: grid; gap: var(--strip-gap);
   grid-template-columns:
     minmax(min-content, max-content) minmax(0, 1fr)
-    minmax(min-content, max-content)
-    minmax(min-content, var(--strip-sync-width));
+    minmax(var(--strip-export-floor), var(--strip-export-width))
+    minmax(var(--strip-sync-floor), var(--strip-sync-width));
   margin-bottom: 8px; align-items: stretch;
 }
 .top-strip:has(> .guest-slot) {
   grid-template-columns:
     minmax(calc(76px + 22ch), max-content) minmax(0, 1fr)
-    minmax(min-content, max-content)
-    minmax(min-content, var(--strip-sync-width));
+    minmax(var(--strip-export-floor), var(--strip-export-width))
+    minmax(var(--strip-sync-floor), var(--strip-sync-width));
 }
 @container main (max-width: 760px) {
   /* Narrower still, the guest note's floor drops to a
@@ -233,8 +254,8 @@ textarea { resize: vertical; line-height: 1.45; }
   .top-strip:has(> .guest-slot) {
     grid-template-columns:
       minmax(calc(76px + 16ch), max-content) minmax(0, 1fr)
-      minmax(min-content, max-content)
-      minmax(min-content, var(--strip-sync-width));
+      minmax(var(--strip-export-floor), var(--strip-export-width))
+      minmax(var(--strip-sync-floor), var(--strip-sync-width));
   }
 }
 .controls-slot { grid-column: 1; }
@@ -250,11 +271,16 @@ textarea { resize: vertical; line-height: 1.45; }
   grid-column: 1 / -1; grid-row: 2; max-width: none; margin: 0;
 }
 #import-card { width: 100%; margin-bottom: 8px; }
-/* No min-width: 0 on the card, its button grid, the buttons,
-   or their label spans: their min-content sizes are the
-   strip tracks' floors, and those floors must be the
-   narrowest widths the labels fit in, not a longest word.
-   The library name label is the one exception, below. */
+/* No min-width: 0 on the card or its label spans: their
+   min-content sizes are the strip tracks' floors, and those
+   floors must be the narrowest widths the labels fit in,
+   not a longest word. The button grid and its buttons are
+   the exception, below: they may shrink under min-content
+   so a browser that measures labels wider than the track
+   it sized (Firefox and Safari both did, eating the card's
+   right padding) shrinks the buttons into their padding
+   instead of overflowing the card edge. The library name
+   label truncates by design, further below. */
 .strip-card, .sidebar-card {
   display: flex; gap: var(--strip-gap); flex: 0 1 auto;
   padding: var(--card-padding); border: 1px solid var(--light-border); background: var(--card-bg);
@@ -270,25 +296,28 @@ textarea { resize: vertical; line-height: 1.45; }
    track gives them, floored at each column's longest label:
    the fr shares alone would hand the longer label's column
    less than the label needs at the card's floor width. */
-.strip-buttons { display: grid; gap: 4px; align-content: center; }
-#import-card .strip-buttons {
-  flex: 1; grid-template-columns: minmax(min-content, 1fr);
+.strip-buttons {
+  display: grid; gap: 4px; align-content: center; min-width: 0;
 }
-/* Save data file… is the longer label, so it gets the wider
-   column; neither label needs to wrap as the card shrinks. */
+#import-card .strip-buttons {
+  flex: 1; grid-template-columns: minmax(0, 1fr);
+}
+/* Equal columns in both cards: equal shares keep the
+   buttons' rhythm alike across the two cards. The zero
+   column floors are the inset invariant above: a column
+   can never push its button past the card's padding. */
 .export-card .strip-buttons {
   flex: 1;
-  grid-template-columns: minmax(min-content, 1.3fr) minmax(min-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 /* Pin the Export buttons to their columns so the two rows
    keep their labels in the same tracks at every width. */
 #export-button, #download-pdf-button { grid-column: 1; }
 #save-link-button, #print-button { grid-column: 2; }
-/* Create library… is barely longer than Open library…, so
-   near-equal tracks keep their end insets alike. */
+/* Equal columns, as in Export. */
 .sync-card .strip-buttons {
   flex: 1;
-  grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 1.06fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 #chart-library-button, #get-collab-link-button { grid-column: 1 / -1; }
 .google-icon { width: 14px; height: 14px; flex: none; }
@@ -321,7 +350,7 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .sign-out-actions button { min-width: 0; white-space: nowrap; }
 .strip-buttons button {
-  margin: 0; padding: 2px 6px;
+  margin: 0; padding: 2px 8px; min-width: 0; overflow: hidden;
   text-align: center; white-space: nowrap; line-height: 1.15;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
@@ -331,6 +360,16 @@ textarea { resize: vertical; line-height: 1.45; }
    the strip's own room at every viewport and sidebar state. */
 @container main (max-width: 1000px) {
   .top-strip .strip-buttons button { font-size: 12px; padding: 2px 4px; }
+  /* Equal Export columns need twice the longest label;
+     below this column width that room comes out of the
+     guest note and slot instead, so Export takes a
+     narrower width and label-proportioned columns, where
+     the smaller font and padding keep every label
+     fitting. */
+  .top-strip { --strip-export-width: 252px; --strip-export-floor: 232px; }
+  .export-card .strip-buttons {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
 }
 @container main (max-width: 932px) {
   .top-strip .strip-buttons button { font-size: 11.5px; }

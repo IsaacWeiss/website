@@ -54,9 +54,17 @@
   });
   // The disabled podium is editor-only (print and PDF hide
   // it), so its role carries no PDF face.
+  // Chair and podium text centers on its seat or rect by an
+  // explicit baseline offset (baselineEm of the font size
+  // below the center, plus the podium's extra unit), never
+  // dominant-baseline: central: Safari does not honor that
+  // the way Chrome does and draws the glyphs high, and
+  // svg2pdf.js ignores it outright. 0.35em is the drop the
+  // central/middle rendering produced, so editor, print,
+  // and PDF place the baseline identically.
   const TEXT_ROLES = Object.freeze({
     chair: Object.freeze({
-      family: 'sans', weight: 400, baseline: 'central',
+      family: 'sans', weight: 400, baselineEm: 0.35,
       lineHeightEm: 1.1
     }),
     stand: Object.freeze({
@@ -65,7 +73,7 @@
     }),
     podium: Object.freeze({
       family: 'serif', weight: 700, size: 19,
-      baseline: 'central', baselineOffsetY: 1
+      baselineEm: 0.35, baselineOffsetY: 1
     }),
     podiumDisabled: Object.freeze({
       family: 'sans', weight: 400, size: 16,
@@ -2380,10 +2388,9 @@
   // A chair label's box relative to its seat center. Lines
   // stack at the chair role's lineHeightEm around the
   // center (the tspan offsets renderChairs draws), each
-  // line's half-height covers its
-  // ascent or descent from a centrally placed baseline, and
-  // the white halo stroke extends past the glyphs by half
-  // its width. Editor and print draw Arial regular and
+  // line's baseline sits baselineEm below its line center,
+  // and the white halo stroke extends past the glyphs by
+  // half its width. Editor and print draw Arial regular and
   // the PDF Helvetica regular, its metric-compatible
   // counterpart, or embedded DejaVu regular for text
   // outside WinAnsi, so Arial and DejaVu are measured.
@@ -2402,13 +2409,13 @@
       const centerY = (index - (lines.length - 1) / 2)
         * TEXT_ROLES.chair.lineHeightEm * fontSize;
       const measured = measureTextMax(line, fonts, fontSize);
-      const half = Math.max(measured.ascent, measured.descent,
-        fontSize * 0.5);
+      const baselineY = centerY
+        + TEXT_ROLES.chair.baselineEm * fontSize;
       const halo = labelStrokeWidth(fontSize) / 2;
       left = Math.max(left, measured.left + halo);
       right = Math.max(right, measured.right + halo);
-      top = Math.min(top, centerY - half - halo);
-      bottom = Math.max(bottom, centerY + half + halo);
+      top = Math.min(top, baselineY - measured.ascent - halo);
+      bottom = Math.max(bottom, baselineY + measured.descent + halo);
     });
     return { minX: -left, maxX: right, minY: top, maxY: bottom };
   }
@@ -2517,12 +2524,12 @@
       const measured = measureTextMax(CHART_TEXT.podium, [
         textRoleFont(TEXT_ROLES.podium)
       ], TEXT_ROLES.podium.size);
-      const half = Math.max(measured.ascent, measured.descent,
-        TEXT_ROLES.podium.size / 2);
-      const centerY = TEXT_ROLES.podium.baselineOffsetY;
+      const baselineY = TEXT_ROLES.podium.baselineOffsetY
+        + TEXT_ROLES.podium.baselineEm * TEXT_ROLES.podium.size;
       bounds.includeBox({
         minX: -measured.left, maxX: measured.right,
-        minY: centerY - half, maxY: centerY + half
+        minY: baselineY - measured.ascent,
+        maxY: baselineY + measured.descent
       }, layout.podium.x, layout.podium.y);
     } else {
       CHART_TEXT.podiumDisabled.forEach((line, index) => {
@@ -3031,15 +3038,14 @@
             'paint-order': 'stroke',
             transform: `rotate(${-seat.rotation})`,
             'font-size': fontSize,
-            'text-anchor': 'middle',
-            'dominant-baseline': TEXT_ROLES.chair.baseline
+            'text-anchor': 'middle'
           });
           const lines = displayText.split('%');
           lines.forEach((line, index) => {
             const tspan = svgElement('tspan', {
               x: 0,
               dy: index === 0
-                ? `${-(lines.length - 1)
+                ? `${TEXT_ROLES.chair.baselineEm - (lines.length - 1)
                   * TEXT_ROLES.chair.lineHeightEm / 2}em`
                 : `${TEXT_ROLES.chair.lineHeightEm}em`
             }, line);
@@ -3092,9 +3098,10 @@
     group.append(svgElement('rect', { x: -width / 2, y: -height / 2, width, height, rx: 0 }));
     if (chart.podiumEnabled) {
       group.append(svgElement('text', {
-        x: 0, y: TEXT_ROLES.podium.baselineOffsetY,
+        x: 0,
+        y: TEXT_ROLES.podium.baselineOffsetY
+          + TEXT_ROLES.podium.baselineEm * TEXT_ROLES.podium.size,
         'text-anchor': 'middle',
-        'dominant-baseline': TEXT_ROLES.podium.baseline,
         'data-pdf-text-role': 'podium'
       }, CHART_TEXT.podium));
     } else {
@@ -4570,12 +4577,10 @@
     // Weight is set on the text and its tspans alike, since
     // svg2pdf.js reads the tspans.
     clone.querySelectorAll('text').forEach((text) => {
-      // svg2pdf.js reads alignment-baseline and ignores
-      // dominant-baseline, so translate the attribute or
-      // centrally-baselined text (chairs, podium) renders
-      // with its baseline at the seat center, glyphs high.
-      const baseline = text.getAttribute('dominant-baseline');
-      if (baseline) text.setAttribute('alignment-baseline', baseline);
+      // Baselines need no translation for svg2pdf.js: chart
+      // text carries explicit baseline offsets (see
+      // TEXT_ROLES), which every renderer, svg2pdf.js
+      // included, reads as plain coordinates.
       const role = TEXT_ROLES[text.getAttribute('data-pdf-text-role')]
         || TEXT_ROLES.chair;
       const pdfFamily = embedded ? 'DejaVuSans'
