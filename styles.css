@@ -66,7 +66,6 @@
      labels fitting. */
   --strip-export-width: 292px;
   --strip-export-floor: 17em;
-  --banner-width: 420px;
   --strip-gap: 6px;
   --card-padding: 6px;
   --rail-width: 42px;
@@ -150,24 +149,20 @@ textarea { resize: vertical; line-height: 1.45; }
 .controls-slot.guest-slot .slot-row { flex: 1; }
 .controls-slot.guest-slot .slot-status { display: none; }
 .slot-row { display: flex; align-items: center; gap: 6px; min-height: var(--control-height); }
-/* The status area reserves room for "Unsaved changes" whether
-   or not it is showing, so the slot (and its Save/Revert
-   buttons) does not change width when a chart goes dirty. */
+/* The status area reserves room for the red dot and
+   "Unsaved changes" whether or not they are showing, so
+   the slot (and its Save/Revert buttons) does not change
+   width when a chart goes dirty. The text is black and
+   unbolded; the dot alone carries the red. */
 .slot-status {
-  flex: 1; min-width: 15ch; align-self: center;
-  font-size: 16px; line-height: 1.15;
+  flex: 1; min-width: calc(15ch + 14px); align-self: center;
+  font-size: 16px; line-height: 1.15; white-space: nowrap;
 }
-#save-status { overflow-wrap: break-word; }
+#save-status {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--ink); font-weight: 400; white-space: nowrap;
+}
 .slot-save-row button { flex: 1 1 0; min-width: 0; height: var(--control-height); white-space: nowrap; overflow: hidden; }
-/* The guest note is in flow beside undo/redo, capped in ch
-   rather than at one sentence's pixel width: it takes one
-   line when the slot track can give it that room, wraps to
-   two or three as the track shrinks to its floor, and the
-   strip grows with it instead of the note overlapping the
-   chart. The empty note in library states takes no room. */
-.guest-note {
-  flex: 1 1 auto; min-width: 0; max-width: 46ch; line-height: 1.3;
-}
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: var(--control-height); padding: 0; border-radius: 3px;
@@ -219,7 +214,7 @@ textarea { resize: vertical; line-height: 1.45; }
    only below that does the strip change shape (the container
    queries further down). Labels never wrap or clip; the one
    truncation is the library name, which ellipsizes by design
-   while "(unsaved)" beside it never does. Export and Sync
+   while the unsaved count beside it never does. Export and Sync
    keep preferred widths above their content (see
    --strip-export-width and --strip-sync-width).
    The card floors live on these tracks, not on the cards:
@@ -229,9 +224,8 @@ textarea { resize: vertical; line-height: 1.45; }
    --strip-export-floor and --strip-sync-floor, under
    preferred widths that give both cards' buttons the
    same breathing room.
-   The guest slot's floor is undo/redo plus a two-line note
-   (76px of buttons, gaps, and padding, then 22ch of note);
-   its ceiling is the note's own one-line width. */
+   The guest slot holds undo/redo only; its unsaved warning
+   is the full-width banner under the strip. */
 .top-strip {
   position: relative; display: grid; gap: var(--strip-gap);
   grid-template-columns:
@@ -240,36 +234,9 @@ textarea { resize: vertical; line-height: 1.45; }
     minmax(var(--strip-sync-floor), var(--strip-sync-width));
   margin-bottom: 8px; align-items: stretch;
 }
-.top-strip:has(> .guest-slot) {
-  grid-template-columns:
-    minmax(calc(76px + 22ch), max-content) minmax(0, 1fr)
-    minmax(var(--strip-export-floor), var(--strip-export-width))
-    minmax(var(--strip-sync-floor), var(--strip-sync-width));
-}
-@container main (max-width: 760px) {
-  /* Narrower still, the guest note's floor drops to a
-     three-line width so the single row survives until the
-     two-column shape below takes over; the strip grows by
-     the extra line instead of clipping a card label. */
-  .top-strip:has(> .guest-slot) {
-    grid-template-columns:
-      minmax(calc(76px + 16ch), max-content) minmax(0, 1fr)
-      minmax(var(--strip-export-floor), var(--strip-export-width))
-      minmax(var(--strip-sync-floor), var(--strip-sync-width));
-  }
-}
 .controls-slot { grid-column: 1; }
-.app-banner { grid-column: 2; }
 .export-card { grid-column: 3; }
 .sync-card { grid-column: 4; }
-/* A shared chart keeps the Sync card, so the banner takes a
-   full-width row under the strip instead of squeezing into
-   the whitespace between the slot and the cards. The
-   container queries below move it to the third row in the
-   two-column shape and into the stack in one column. */
-.top-strip.collab-strip .app-banner {
-  grid-column: 1 / -1; grid-row: 2; max-width: none; margin: 0;
-}
 #import-card { width: 100%; margin-bottom: 8px; }
 /* No min-width: 0 on the card or its label spans: their
    min-content sizes are the strip tracks' floors, and those
@@ -393,12 +360,12 @@ textarea { resize: vertical; line-height: 1.45; }
   .slot-save-row button { padding: 1px 2px; }
 }
 .strip-icon { width: 14px; height: 14px; flex: none; }
-/* The name truncates first; "(unsaved)" never does. */
+/* The name truncates first; the unsaved count never does. */
 #library-name-label {
   min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-#library-unsaved-note { flex: none; }
+#library-unsaved-note { flex: none; color: var(--danger-red); font-weight: 400; }
 .library-button {
   font-weight: 700; position: relative;
   /* Room for the pinned book/Google/people icon at the left. */
@@ -422,52 +389,24 @@ textarea { resize: vertical; line-height: 1.45; }
 #get-collab-link-button.people-active .share-icon { display: none; }
 #get-collab-link-button.shared-active .people-icon,
 #get-collab-link-button.people-active .people-icon { display: block; }
-@container main (max-width: 920px) {
-  /* The whitespace between slot and cards is too narrow for
-     the banner to sit in without growing taller than its own
-     row would; it takes a row under the strip instead. The
-     threshold is on the main column, so when stacking the
-     sidebar widens that column past it, the banner stays in
-     the whitespace instead of dropping to a row just because
-     the viewport narrowed. */
-  .top-strip:not(.collab-strip) .app-banner {
-    grid-column: 1 / -1; grid-row: 2; max-width: var(--banner-width);
-  }
-}
 @container main (max-width: 700px) {
   /* Below the tracks' content floors a single row would clip
      labels, so the strip becomes two equal columns:
-     slot/Export, then banner/Sync. The banner fills its
-     column beside Sync rather than spanning the strip. */
-  .top-strip, .top-strip:has(> .guest-slot),
-  .top-strip.collab-strip {
+     slot/Export, then Sync. */
+  .top-strip {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .controls-slot { grid-column: 1; grid-row: 1; }
   .export-card { grid-column: 2; grid-row: 1; }
   .sync-card { grid-column: 2; grid-row: 2; }
-  .top-strip:not(.collab-strip) .app-banner {
-    grid-column: 1; grid-row: 2; max-width: none; margin: 0;
-  }
-  .top-strip.collab-strip .app-banner {
-    grid-column: 1 / -1; grid-row: 3;
-  }
 }
 @container main (max-width: 544px) {
-  /* One column: slot, Export, Sync, and the banner stack at
-     the column's full width, the banner back at its cap. */
-  .top-strip, .top-strip:has(> .guest-slot),
-  .top-strip.collab-strip {
+  /* One column: slot, Export, and Sync stack at the
+     column's full width. */
+  .top-strip {
     grid-template-columns: minmax(0, 1fr);
   }
   .controls-slot, .export-card, .sync-card {
-    grid-column: 1; grid-row: auto;
-  }
-  .top-strip:not(.collab-strip) .app-banner {
-    grid-column: 1; grid-row: auto;
-    max-width: var(--banner-width); margin: 0 auto;
-  }
-  .top-strip.collab-strip .app-banner {
     grid-column: 1; grid-row: auto;
   }
 }
@@ -691,12 +630,28 @@ textarea { resize: vertical; line-height: 1.45; }
 .library-dialog-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .library-dialog-header h2 { margin: 0; font-size: 16px; }
 .library-dialog-header .saved-with-google-badge {
-  display: inline-flex; align-items: center; gap: 5px; flex: none;
+  display: inline-flex; align-items: center; gap: 5px;
+  flex: 0 1 auto; min-width: 0; max-width: 220px;
   border: 1px solid var(--light-border); background: var(--card-bg); padding: 2px 6px;
   font-family: var(--font-sans);
   font-size: 12px; font-weight: 400; line-height: 1.2; white-space: nowrap;
 }
 .saved-with-google-badge .google-icon { width: 12px; height: 12px; }
+.saved-with-google-email {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+/* Beside the email badge, and in that same spot signed out.
+   The reserved width fits "Save all (N)" so the clean
+   "✓ Saved" state does not move the header. */
+.library-save-all-button {
+  flex: none; min-width: 14ch; white-space: nowrap;
+  font-weight: 400;
+}
+.library-save-all-button .save-all-label { font-weight: 700; }
+.library-save-all-button .save-all-count {
+  color: var(--danger-red); font-weight: 400;
+}
+.library-save-all-error { margin: 0 0 10px; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .dialog-actions button { min-width: 0; overflow-wrap: break-word; }
 .dialog-spacer { flex: 1; }
@@ -737,6 +692,10 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 /* Pale blue-gray, deliberately unlike the saturated blue of a
    checked native checkbox. */
 .chart-file.selected { background: var(--selected-bg); color: var(--ink); }
+/* The current library or chart carries a left border,
+   distinct from the selected (browsed) background. An inset
+   shadow draws it without shifting the row's contents. */
+.chart-file.current { box-shadow: inset 3px 0 0 var(--ink); }
 .chart-file.selected:hover:not(:disabled) { background: var(--selected-hover-bg); }
 .chart-file:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .chart-file-icon {
@@ -753,9 +712,20 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
   font-family: var(--font-sans); font-size: 12px;
   white-space: nowrap; cursor: pointer;
 }
-.shared-live-box:hover { background: var(--shared-hover-bg); }
+.shared-live-box:hover:not(:disabled) { background: var(--shared-hover-bg); }
 .shared-live-box:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .shared-live-box .strip-icon { width: 14px; height: 14px; }
+/* An unshared chart's Share access… and a shared-with-me
+   chart's Sharing link… are plain gray; only a chart with
+   live shared access is yellow. */
+.shared-live-box.share-access-box,
+.shared-live-box.sharing-link-box {
+  border-color: var(--control-gray); background: var(--button-bg);
+}
+.shared-live-box.share-access-box:hover:not(:disabled),
+.shared-live-box.sharing-link-box:hover:not(:disabled) {
+  background: var(--button-hover-bg);
+}
 .chart-file-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: var(--muted); font-size: 12px;
@@ -767,6 +737,9 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 .chart-file-name-text {
   min-width: 0; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
+}
+.chart-file-name.unsaved-name .chart-file-name-text {
+  font-weight: 700;
 }
 .unsaved-dot {
   flex: none; width: 8px; height: 8px; border-radius: 50%;
@@ -790,7 +763,7 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
     margin: 0; font-size: var(--print-notes-size);
     font-family: var(--print-sans);
   }
-  .top-strip, .sidebar, .toast, .credit, .startup-loading,
+  .top-strip, .app-banner, .sidebar, .toast, .credit, .startup-loading,
   .library-dialog, .share-dialog, .confirm-dialog, .file-dialog {
     display: none !important;
   }
@@ -861,14 +834,13 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
   }
 }
 
-/* The banner carries collaboration, dead-link,
-   changed-elsewhere, and offline states. It sits in the strip
-   whitespace, or on its own row when narrow. The guest slot
-   has no card at all: white space until the red line. */
+/* The banner carries guest-unsaved, collaboration,
+   dead-link, changed-elsewhere, and offline states. Every
+   banner is the full width of the main column, under the
+   top strip. */
 .app-banner {
-  /* Fills the strip whitespace between slot and cards. */
-  max-width: var(--banner-width); margin: 0 auto; width: 100%;
-  min-width: 0; padding: 6px 8px;
+  flex: none; width: 100%;
+  min-width: 0; padding: 6px 8px; margin-bottom: 8px;
   border: 1px solid var(--shared-border); background: var(--shared-bg); line-height: 1.3;
 }
 .app-banner button {
@@ -879,7 +851,9 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 .app-banner button:hover:not(:disabled) { background: transparent; }
 .dialog-button-stack { display: grid; gap: 6px; margin-top: 10px; }
 .dialog-button-stack button { width: 100%; margin: 0; padding: 4px 8px; text-align: center; }
-#collab-stop-button { margin-top: 10px; }
+.collab-actions {
+  display: flex; justify-content: flex-end; margin-top: 10px;
+}
 /* Neutral state while a startup link resolves; visible in the
    static HTML so the guest default never flashes first. */
 .startup-loading {
@@ -980,3 +954,7 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
   position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
   width: 14px; height: 14px;
 }
+
+/* Remove sits at the right end, under the Sharing link…
+   boxes in the rows above. */
+#shared-chart-actions { justify-content: flex-end; }

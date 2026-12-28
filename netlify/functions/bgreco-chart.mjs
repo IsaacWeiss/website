@@ -57,7 +57,7 @@ export default async (request, context) => {
   let html;
   try {
     response = await fetch(`https://www.bgreco.net${parsed.pathname}`, {
-      headers: { 'user-agent': 'bgreco-style-seating-chart/3.4.2' },
+      headers: { 'user-agent': 'bgreco-style-seating-chart/3.4.3' },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     });
     html = await readBounded(response);

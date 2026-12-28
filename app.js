@@ -578,7 +578,7 @@
   let lastIncomingCollab = null;
   let lastCollabSyncBase = null; // { stateHash, basedOn }
   let pendingTabSync = null;
-  let pendingHashLink = null;
+  let hashReloadHash = null; // fragment a pasted-link reload is opening
   let guestLibraryOpenInFlight = false;
   let pendingCollabSync = null;
   let tabSyncToastShown = false;
@@ -876,32 +876,70 @@
   }
   // Unsaved work anywhere except the chart currently showing:
   // other charts in this library, or any chart in another
-  // library. The open chart's own state is the slot's
-  // "Unsaved changes"; this drives the "(unsaved)" on the
-  // library-name button, so the two signals never duplicate.
-  function otherUnsaved() {
+  // library or Shared with me.
+  function recordDirtyCount(record) {
+    return (record.payload.charts || [])
+      .filter((item) => recordChartDirty(record, item)).length;
+  }
+  function otherUnsavedCount() {
     syncActiveRecord();
-    return state.charts.some((chart) => chart.id !== state.activeChartId && chartDirty(chart))
-      || [...libraries.values()].some((record) =>
-        !(library && record.code === library.code) && recordDirty(record))
-      || otherSharedUnsaved();
+    syncActiveSharedEntry();
+    let count = 0;
+    if (appMode === 'library' && library) {
+      count += state.charts.filter((chart) =>
+        chart.id !== state.activeChartId && chartDirty(chart)).length;
+    }
+    for (const record of libraries.values()) {
+      if (appMode === 'library' && library
+        && record.code === library.code) continue;
+      count += recordDirtyCount(record);
+    }
+    count += [...sharedEntries.values()].filter((entry) =>
+      !(appMode === 'collab' && collabSession
+        && collabSession.id === entry.id)
+      && sharedEntryDirty(entry)).length;
+    return count;
+  }
+  function otherUnsaved() {
+    return otherUnsavedCount() > 0;
+  }
+  // Every unsaved chart the badge and Save all count: the
+  // background count plus the open chart when it is dirty.
+  // A guest chart has nowhere to save to, so it never counts.
+  function totalUnsavedCount() {
+    return otherUnsavedCount()
+      + (appMode !== 'guest' && isDirty() ? 1 : 0);
   }
 
   function updateSaveUi() {
     const dirty = isDirty();
     elements.saveButton.disabled = !dirty;
     elements.discardButton.disabled = !dirty;
-    // Guest slot stays invisible until the first edit, then the
-    // red line alone appears. Library/collaborator status covers
-    // this chart only; unsaved work in any other chart or
-    // library marks the library name button "(unsaved)".
+    // Library/collaborator status covers this chart only: a
+    // red dot beside black unbolded text. The library name
+    // button counts every unsaved chart, this one included.
+    // A guest's warning is the banner under the strip,
+    // rendered with the other banners.
     const guest = appMode === 'guest';
-    elements.saveStatus.textContent = !guest && dirty ? 'Unsaved changes' : '';
-    elements.saveStatus.classList.toggle('unsaved', !guest && dirty);
-    elements.libraryUnsavedNote.hidden = !((appMode === 'library' || appMode === 'collab') && libraries.size && otherUnsaved());
-    elements.guestCardNote.textContent = guest && dirty
-      ? 'Export or sync to keep your unsaved changes.' : '';
-    elements.guestCardNote.classList.toggle('unsaved', guest && dirty);
+    elements.saveStatusText.textContent =
+      !guest && dirty ? 'Unsaved changes' : '';
+    elements.saveStatusDot.hidden = guest || !dirty;
+    const unsavedCount = totalUnsavedCount();
+    elements.libraryUnsavedNote.textContent =
+      `${unsavedCount} unsaved`;
+    elements.libraryUnsavedNote.hidden = !(
+      (appMode === 'library' || appMode === 'collab')
+      && libraries.size && unsavedCount > 0);
+    updateSaveAllButton();
+    // Title and notes edits update save UI without a full
+    // render, so the guest banner follows dirtiness here
+    // as well as in the banner renderer.
+    if (guest) {
+      elements.appBanner.textContent = dirty
+        ? 'Export or sync before you close this tab to keep '
+          + 'your unsaved changes.' : '';
+      elements.appBanner.hidden = !dirty;
+    }
     if (storageReady && appMode === 'guest') persistGuestSession();
     if (storageReady && appMode === 'collab') {
       persistCollabSession();
@@ -1603,7 +1641,6 @@
     const zeroChairs = !empty && totalChairCount(activeChart()) === 0;
     elements.controlsSlot.classList.toggle('guest-slot', appMode === 'guest');
     elements.controlsSlot.classList.toggle('empty-slot', empty);
-    elements.topStrip.classList.toggle('collab-strip', appMode === 'collab');
     // Guests preserve work via Export or Sync directly; a Save
     // button would only open a menu of those same options.
     // Ctrl/Cmd+S opens that dialog as a keyboard courtesy.
@@ -1638,6 +1675,15 @@
     elements.chartLibraryButton.querySelector('.book-icon')
       .toggleAttribute('hidden', Boolean(identityUser) || showingShared);
     elements.savedWithGoogleBadge.hidden = !identityUser;
+    // The badge is the signed-in email alone, ellipsized in
+    // the header with the full address as its tooltip.
+    const email = identityUser && identityUser.email
+      ? identityUser.email : '';
+    elements.savedWithGoogleEmail.textContent = email;
+    elements.savedWithGoogleBadge.title = email;
+    elements.savedWithGoogleBadge.setAttribute('aria-label',
+      email ? `Signed in as ${email}` : 'Signed in with Google');
+    updateSaveAllButton();
     elements.librarySignInButton.hidden = Boolean(identityUser);
     elements.librarySignOutButton.hidden = !identityUser;
     // Signing in in another tab moots the explanation.
@@ -1651,11 +1697,11 @@
       || (appMode === 'collab' && !libraries.size));
     if (showingShared) {
       elements.libraryNameLabel.textContent = 'Shared with me';
-      const other = otherUnsaved();
+      const unsaved = totalUnsavedCount();
       elements.chartLibraryButton.setAttribute('aria-label',
-        `Shared with me ▾${other ? ', unsaved changes in another chart' : ''}`);
-      elements.chartLibraryButton.title = other
-        ? 'Unsaved changes in another chart' : '';
+        `Shared with me ▾${unsaved ? `, ${unsaved} unsaved chart${unsaved === 1 ? '' : 's'}` : ''}`);
+      elements.chartLibraryButton.title = unsaved
+        ? `${unsaved} unsaved chart${unsaved === 1 ? '' : 's'}` : '';
     } else if (appMode === 'collab' && libraries.size) {
       // A shared chart not in the collection (the owner's
       // own link, or removed elsewhere with unsaved work):
@@ -1669,13 +1715,11 @@
       elements.chartLibraryButton.title = '';
     } else if (appMode === 'library' && library) {
       elements.libraryNameLabel.textContent = library.name;
-      // "(unsaved)" means unsaved work in a chart other than
-      // the one showing (this library or another); say so.
-      const other = otherUnsaved();
-      const libraryLabel = `${library.name} ▾${other ? ', unsaved changes in another chart' : ''}`;
+      const unsaved = totalUnsavedCount();
+      const libraryLabel = `${library.name} ▾${unsaved ? `, ${unsaved} unsaved chart${unsaved === 1 ? '' : 's'}` : ''}`;
       elements.chartLibraryButton.setAttribute('aria-label', libraryLabel);
-      elements.chartLibraryButton.title = other
-        ? 'Unsaved changes in another chart'
+      elements.chartLibraryButton.title = unsaved
+        ? `${unsaved} unsaved chart${unsaved === 1 ? '' : 's'}`
         : identityUser && identityUser.email
           ? `Signed in as ${identityUser.email}` : '';
     }
@@ -1722,6 +1766,10 @@
     if (empty) {
       // The empty state speaks for itself; no banner.
       banner.hidden = true;
+    } else if (appMode === 'guest' && isDirty()) {
+      banner.textContent = 'Export or sync before you close '
+        + 'this tab to keep your unsaved changes.';
+      banner.hidden = false;
     } else if (appMode === 'collab' && collabSession && collabSession.ownerChartId) {
       banner.append(document.createTextNode(
         'This is your chart. Saved changes are visible to everyone with the link. '));
@@ -1808,10 +1856,11 @@
   }
   // The name text truncates; the red unsaved dot is a
   // separate flex item, so a long name can never push it
-  // out of the row or clip it away.
+  // out of the row or clip it away. An unsaved name is
+  // bold as well as dotted.
   function nameWithUnsavedDot(label, dirty) {
     const name = document.createElement('span');
-    name.className = 'chart-file-name';
+    name.className = `chart-file-name${dirty ? ' unsaved-name' : ''}`;
     const text = document.createElement('span');
     text.className = 'chart-file-name-text';
     text.textContent = label;
@@ -1870,6 +1919,9 @@
     const peopleIcon = () =>
       elements.getCollabLinkButton
         .querySelector('.people-icon').cloneNode(true);
+    const shareIcon = () =>
+      elements.getCollabLinkButton
+        .querySelector('.share-icon').cloneNode(true);
     const rememberControl = (collection) => {
       const remember = document.createElement('input');
       remember.type = 'checkbox';
@@ -1914,7 +1966,7 @@
     const collectionRow = (collection) => {
       const selected = collection.code === browsedLibraryCode;
       const row = document.createElement('div');
-      row.className = `chart-file library-file${collection.className || ''}${selected ? ' selected' : ''}`;
+      row.className = `chart-file library-file${collection.className || ''}${selected ? ' selected' : ''}${collection.current ? ' current' : ''}`;
       row.dataset.libraryCode = collection.code;
       row.tabIndex = 0;
       row.setAttribute('role', 'option');
@@ -1931,8 +1983,7 @@
       metaPrefix.className = 'library-meta-prefix';
       metaPrefix.textContent =
         `${collection.count} chart${collection.count === 1 ? '' : 's'}`
-        + (modified ? ` · ${modified}` : '')
-        + (collection.current ? ' · current' : '');
+        + (modified ? ` · ${modified}` : '');
       meta.append(metaPrefix);
       if (identityUser) {
         if (collection.deadLabel) {
@@ -2048,20 +2099,17 @@
     elements.libraryChartActions.hidden = browsingShared;
     elements.sharedChartActions.hidden = !browsingShared;
     const chartRow = (item) => {
-      // A div, not a button: the shared-live box inside is
+      // A div, not a button: the share box inside is
       // itself a button, and buttons cannot nest.
       const row = document.createElement('div');
       row.tabIndex = 0;
-      row.className = `chart-file${item.selected ? ' selected' : ''}`;
+      row.className = `chart-file${item.selected ? ' selected' : ''}${item.current ? ' current' : ''}`;
       row.dataset.chartId = item.id;
       if (item.sharedId) row.dataset.sharedId = item.sharedId;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(item.selected));
+      if (item.current) row.setAttribute('aria-current', 'true');
       row.title = item.title;
-      const icon = document.createElement('span');
-      icon.className = 'chart-file-icon';
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = '𝄞';
       const text = document.createElement('span');
       text.className = 'chart-file-text';
       const name = nameWithUnsavedDot(item.title, item.dirty);
@@ -2081,28 +2129,33 @@
           + (modified ? ` · ${modified}` : '');
       }
       text.append(name, meta);
-      row.append(icon, text);
-      if (item.collab) {
-        // Exact duplicate of the sync card's Shared
-        // access… button, for this chart: opening it
-        // switches to this library/chart first (browsed
-        // library included), then the same dialog.
+      row.append(text);
+      // Every chart carries its share state at the right
+      // end: yellow Shared access… for a live link, gray
+      // Share access… for an unshared library chart, gray
+      // Sharing link… for a chart shared with me. Opening
+      // one switches to this chart first (browsed library
+      // included), then shows the same dialog the sync
+      // card's button shows.
+      const share = item.share;
+      if (share) {
         const box = document.createElement('button');
         box.type = 'button';
-        box.className = 'shared-live-box';
-        box.setAttribute('aria-label',
-          `Shared access for ${item.title}. Everyone with the link can edit.`);
-        box.append(peopleIcon(),
-          document.createTextNode('Shared access…'));
-        box.addEventListener('click', (event) => {
+        box.className = `shared-live-box ${share.className}`;
+        box.disabled = Boolean(share.disabled);
+        box.setAttribute('aria-label', share.ariaLabel);
+        box.append(share.icon(),
+          document.createTextNode(share.label));
+        box.addEventListener('click', async (event) => {
           event.stopPropagation();
-          openBrowsedChart(item.id, true);
+          if (item.sharedId) browsedSharedId = item.sharedId;
+          await openBrowsedChart(item.id, true);
           openCollabDialog();
         });
         row.append(box);
       }
       row.setAttribute('aria-label',
-        `${item.title}${item.dirty ? ', unsaved' : ''}${item.dead ? ', link no longer works' : ''}${modified ? `, modified ${modified}` : ''}${item.collab ? ', shared access' : ''}`);
+        `${item.title}${item.current ? ', current chart' : ''}${item.dirty ? ', unsaved' : ''}${item.dead ? ', link no longer works' : ''}${modified ? `, modified ${modified}` : ''}${item.collab ? ', shared access' : ''}`);
       row.addEventListener('click', item.onOpen);
       return row;
     };
@@ -2125,6 +2178,14 @@
         dead: Boolean(item.dead),
         meta: chartMeta(item.chart),
         selected: item.id === browsedSharedId,
+        current: appMode === 'collab' && collabSession
+          && collabSession.id === item.id,
+        share: {
+          label: 'Sharing link…',
+          className: 'sharing-link-box',
+          icon: peopleIcon,
+          ariaLabel: `Sharing link for ${item.title || 'Untitled chart'}. Everyone with the link can edit.`
+        },
         onOpen: () => {
           browsedSharedId = item.id;
           openBrowsedChart(sharedChartId(item.id));
@@ -2144,10 +2205,30 @@
         collab: Boolean(collab),
         // Nothing is shown selected in a browsed non-current
         // library; browsedChartId still names the Duplicate/
-        // Delete target and the row Enter would open.
+        // Delete target and the row Enter would open. The
+        // current chart is the open one, left-bordered
+        // wherever it is browsed from its own library.
         selected: appMode === 'library' && library
           && record.code === library.code
           && chart.id === browsedChartId,
+        current: appMode === 'library' && library
+          && record.code === library.code
+          && chart.id === state.activeChartId,
+        share: collab ? {
+          label: 'Shared access…',
+          className: 'shared-access-box',
+          icon: peopleIcon,
+          ariaLabel: `Shared access for ${chart.title || 'Untitled chart'}. Everyone with the link can edit.`
+        } : {
+          label: 'Share access…',
+          className: 'share-access-box',
+          icon: shareIcon,
+          // No new sharing link at zero chairs or from a
+          // dead library, matching the sync card's button.
+          disabled: Boolean(record.dead)
+            || totalChairCount(chart) === 0,
+          ariaLabel: `Share access for ${chart.title || 'Untitled chart'}`
+        },
         onOpen: () => openBrowsedChart(chart.id)
       }));
     }
@@ -4966,13 +5047,49 @@
   // one library the import lands and saves there, and with
   // no library it becomes the guest chart. The picker comes
   // before the save-or-discard prompt, so cancelling it leaves
-  // unsaved shared work exactly as it was.
-  async function addImportedBgrecoChart(bgrecoChart) {
+  // unsaved shared work exactly as it was. A snapshot link
+  // follows the same destination rule because arrival by
+  // link has no open library supplying the destination;
+  // file and bgreco imports from an open library land there
+  // directly.
+  async function addImportedBgrecoChart(bgrecoChart,
+    { snapshotLink = false } = {}) {
     // The chart behind a startup share link has resolved; the
     // confirmation belongs over the real destination, not the
     // loading state.
     elements.startupLoading.hidden = true;
     const chart = normalizeChart({ ...bgrecoChart, id: makeId('chart') });
+    if (snapshotLink && libraries.size >= 2) {
+      const preferred = library ? library.code : tabSelection.code;
+      const choice = await chooseDestination({
+        title: 'Load chart',
+        text: `Load “${bgrecoChart.title}” as a new chart in:`,
+        hint: 'It will be saved in the library you choose and open there.',
+        confirmLabel: 'Load',
+        preferredCode: preferred
+      });
+      if (!choice) return false;
+      if (choice === CREATE_DESTINATION) {
+        setPendingLibraryChart({ chart, kind: 'import' });
+        openSaveLibraryDialog();
+        return true;
+      }
+      const destination = libraries.get(choice) || null;
+      if (!destination) {
+        showToast('That library is no longer in this browser.');
+        return false;
+      }
+      syncActiveRecord();
+      browsedLibraryCode = destination.code;
+      browsedChartId = chart.id;
+      const destinationName = destination.payload.name || 'My charts';
+      await landChartInLibrary(destination, chart, {
+        activate: true, viewChart: true, immediateSave: true,
+        successMessage: `Chart added and saved in “${destinationName}”.`,
+        failureMessage: `Chart added to “${destinationName}”, but it couldn’t be saved yet.`
+      });
+      return true;
+    }
     if (appMode === 'collab') {
       if (saveInFlight) {
         showToast('Wait for the save to finish, then load the chart.');
@@ -5308,8 +5425,8 @@
       const text = await decodeShareChart(link.data);
       const sharedChart = chartFromShareText(text);
       if (!sharedChart) throw new Error('Share link did not contain a chart.');
-      const imported = await addImportedBgrecoChart(sharedChart);
-      if (imported) window.history.replaceState(null, '', pageUrl());
+      await addImportedBgrecoChart(sharedChart, { snapshotLink: true });
+      window.history.replaceState(null, '', pageUrl());
     } catch (error) {
       console.error(error);
       showToast('That share link could not be read.');
@@ -6747,10 +6864,7 @@
     elements.removeSharedText.replaceChildren(
       strong,
       ' Anyone with its link will still have the same access. '
-      + (identityUser
-        ? 'This browser and your Google account will forget the link.'
-        : 'This browser will forget the link.')
-      + ' Copy it if you may want it again.'
+      + 'Copy it if you may want it again.'
       + (dirty
         ? ' Unsaved changes to this chart here will be lost.'
         : ''));
@@ -7504,11 +7618,6 @@
     if (pendingRemoteSignOut) {
       pendingRemoteSignOut = false;
       adoptRemoteSignOut(undefined, { force: true });
-    }
-    if (pendingHashLink && !document.querySelector('dialog[open]')) {
-      const hash = pendingHashLink;
-      pendingHashLink = null;
-      handleHashLink(hash);
     }
   }
   function queueTabSync(records, deleted, options) {
@@ -9099,6 +9208,46 @@
       showToast('This library link no longer works. Open your new library first.');
       return null;
     }
+    // A chart that was saved here before but is absent from
+    // the online library was deleted elsewhere. Check
+    // before creating anything, so the choice can honestly
+    // say no sharing link was created: resave this copy
+    // (additively, through the fetch-merge append, so other
+    // online changes stand) and share it, or cancel. A
+    // never-saved chart is absent for the ordinary reason
+    // and keeps the save-now prompt below.
+    if (savedCharts.has(chart.id)) {
+      const latest = await fetchLibrary(library.code);
+      const online = (latest.payload.charts || [])
+        .find((item) => item.id === chart.id);
+      if (!online) {
+        elements.collabNote.textContent = '';
+        const resave = await confirmAction(
+          `“${chart.title || 'Untitled chart'}” is no longer in “${library.name}” online. It may have been deleted in another tab or on another device. Your copy here is intact, and no sharing link was created.`,
+          { confirmLabel: 'Resave and share' }
+        );
+        if (!resave) return null;
+        const resaved = await saveAppendedChart(
+          library.code, clone(chart), { setServerActive: true });
+        if (resaved !== true) {
+          elements.collabNote.textContent =
+            'Could not resave it to your library. Check your connection and try again.';
+          return null;
+        }
+      } else if (online.collab
+        && !library.entries.get(chart.id)?.collab) {
+        // Shared elsewhere already: adopt that link instead
+        // of creating a second one.
+        const entry = library.entries.get(chart.id) || {};
+        entry.collab = online.collab;
+        entry.collabUpdatedAt = online.collabUpdatedAt || null;
+        library.entries.set(chart.id, entry);
+        writeLibraryCache();
+        render();
+        showToast('This chart was already shared. Here is its collaboration link.');
+        return collabLink(entry.collab);
+      }
+    }
     let source = chart;
     if (chartDirty(chart)) {
       elements.collabNote.textContent = '';
@@ -9175,7 +9324,7 @@
         return collabLink(entry.collab);
       }
       if (!recorded) {
-        const error = new Error('This chart is no longer in the online library. Use the online version, then share it.');
+        const error = new Error(`“${chart.title || 'Untitled chart'}” is no longer in “${library.name}” online. It may have been deleted in another tab or on another device. Your copy here is intact.`);
         error.chartGone = true;
         throw error;
       }
@@ -10143,7 +10292,7 @@
     elements.libraryShareDrag.textContent = name;
     elements.libraryShareEmail.href = libraryEmailHref(name, link);
     elements.libraryShareEmail.textContent =
-      `Email the “${name}” link`;
+      `Email link to ${name}`;
     const signedIn = Boolean(identityUser);
     elements.libraryShareWarning.classList.toggle('warning-row', !signedIn);
     elements.libraryShareWarningIcon.hidden = signedIn;
@@ -10163,7 +10312,7 @@
 
   function libraryEmailHref(name, link) {
     return `mailto:?subject=${encodeURIComponent(`Seating chart library link: ${name}`)}`
-      + `&body=${encodeURIComponent(`${name} chart library: ${link}\n\nAnyone with this link can open and change the library, so keep it private.`)}`;
+      + `&body=${encodeURIComponent(`“${name}” chart library: ${link}\n\nAnyone with this link can open and change the library, so keep it private.`)}`;
   }
   function showBookmarkStep(code,
     { remembered = false, rememberCapacityFull = false } = {}) {
@@ -10197,7 +10346,7 @@
     elements.libraryBookmarkDrag.textContent = name;
     elements.libraryBookmarkEmail.href = libraryEmailHref(name, link);
     elements.libraryBookmarkEmail.textContent =
-      `Email the “${name}” link`;
+      `Email link to ${name}`;
     // Google remembering is the safety net the checkbox was
     // substituting for, so it does not gate Done.
     elements.libraryBookmarkSavedRow.hidden = remembered;
@@ -10704,6 +10853,31 @@
   }
   let signOutBusy = false;
   let unsavedGateAction = { type: 'sign-out' };
+  // The switcher header's Save all: bold label, regular red
+  // count, and a disabled regular "✓ Saved" when nothing is
+  // unsaved. Its width is reserved in the stylesheet, so
+  // the two states occupy the same header room.
+  function updateSaveAllButton() {
+    const button = elements.librarySaveAllButton;
+    if (!button) return;
+    const count = totalUnsavedCount();
+    button.replaceChildren();
+    if (count > 0) {
+      const label = document.createElement('span');
+      label.className = 'save-all-label';
+      label.textContent = 'Save all';
+      const countSpan = document.createElement('span');
+      countSpan.className = 'save-all-count';
+      countSpan.textContent = ` (${count})`;
+      button.append(label, countSpan);
+      button.setAttribute('aria-label',
+        `Save all ${count} unsaved chart${count === 1 ? '' : 's'}`);
+    } else {
+      button.textContent = '✓ Saved';
+      button.removeAttribute('aria-label');
+    }
+    button.disabled = count === 0 || signOutBusy;
+  }
   function updateSignOutState() {
     elements.signOutConfirmButton.disabled = signOutBusy;
     elements.signOutCancelButton.disabled = signOutBusy;
@@ -10715,6 +10889,7 @@
     elements.libraryStaySaveButton.disabled = signOutBusy;
     elements.libraryStayKeepButton.disabled = signOutBusy;
     elements.libraryStayCloseButton.disabled = signOutBusy;
+    updateSaveAllButton();
   }
   function openSignOutDialog() {
     if (!identityUser) return;
@@ -10950,8 +11125,30 @@
     }
     continueUnsavedGate();
   });
-  elements.unsavedSignOutAnywayButton.addEventListener('click', () => {
+  elements.librarySaveAllButton.addEventListener('click', async () => {
+    if (signOutBusy || totalUnsavedCount() === 0) return;
+    elements.librarySaveAllError.hidden = true;
+    elements.librarySaveAllError.textContent = '';
+    const failure = await signOutSaveAll();
+    renderLibraryPanel();
+    updateSaveAllButton();
+    if (failure) {
+      elements.librarySaveAllError.textContent = failure;
+      elements.librarySaveAllError.hidden = false;
+    }
+  });
+  elements.unsavedSignOutAnywayButton.addEventListener('click', async () => {
     if (signOutBusy) return;
+    // "Sign out anyway" is the decision itself: it signs
+    // out directly, with no second confirmation box. The
+    // remove-from-account form still continues to its own
+    // dialog, which carries the link to copy.
+    if (unsavedGateAction.type === 'sign-out') {
+      unsavedGateAction = { type: 'sign-out' };
+      closeDialog(elements.unsavedSignOutDialog);
+      await doSignOut();
+      return;
+    }
     continueUnsavedGate();
   });
   defineDialog(elements.unsavedSignOutDialog, {
@@ -10965,7 +11162,7 @@
     busyWhen: () => signOutBusy,
     escape: 'busy-guard'
   });
-  elements.signOutConfirmButton.addEventListener('click', async () => {
+  async function doSignOut() {
     elements.signOutConfirmButton.disabled = true;
     try {
       await identityLogout();
@@ -10974,7 +11171,8 @@
     } finally {
       elements.signOutConfirmButton.disabled = false;
     }
-  });
+  }
+  elements.signOutConfirmButton.addEventListener('click', doSignOut);
 
   // ---- Remove one library from the Google account ----
   // The library stays online under its magic link; Google
@@ -11007,8 +11205,7 @@
       'Anyone with its link will still have the same access.';
     elements.removeAccountLibraryText.replaceChildren(
       notDeleted, ' ', sameAccess,
-      ' Google and this browser will forget it. '
-      + 'Copy its link if you may want it again.');
+      ' Copy its link if you may want it again.');
     elements.removeAccountLibraryLinkInput.value = libraryLink(record.code);
     updateRemoveAccountLibraryState();
     openDialog(elements.removeAccountLibraryDialog);
@@ -11431,44 +11628,14 @@
     }
   }
 
-  // One route for every link in the address, at startup and
-  // when a link is pasted into the address bar of a tab
-  // already on the app (a fragment-only navigation, which
-  // does not reload the page): library, sharing, and
-  // snapshot links all open the same way either way.
-  async function handleHashLink(hash, { startup = false,
-    storedCollab = null } = {}) {
+  // One route for every link in the address at startup:
+  // library, sharing, and snapshot links all open here. A
+  // link pasted into the address bar of a tab already on
+  // the app reloads genuinely with the fragment in place,
+  // so startup is the only opening path.
+  async function handleHashLink(hash, { storedCollab = null } = {}) {
     const link = Core.classifyLink(hash, { hashOnly: true });
     if (link.kind === Core.LINK_KIND.unknown) return false;
-    if (!startup) {
-      if (tabSyncBusy() || document.querySelector('dialog[open]')) {
-        pendingHashLink = hash;
-        window.history.replaceState(null, '', pageUrl());
-        showToast('That link will open when you finish here.');
-        return true;
-      }
-      if (link.kind === Core.LINK_KIND.collab
-        && appMode === 'collab' && collabSession
-        && collabSession.id === link.id) {
-        window.history.replaceState(null, '', pageUrl());
-        showToast('That shared chart is already open.');
-        return true;
-      }
-      if (appMode === 'guest' && isDirty()
-        && link.kind === Core.LINK_KIND.collab) {
-        const choice = await confirmAction(
-          'Open the shared chart? Your unsaved guest chart will be replaced.',
-          { confirmLabel: 'Open shared chart' });
-        if (!choice) {
-          window.history.replaceState(null, '', pageUrl());
-          return true;
-        }
-      }
-      if (appMode === 'collab') persistCollabSession();
-      syncActiveState();
-      if (appMode === 'library') writeLibraryCache();
-      if (sharedEntries.size) writeSharedCollection();
-    }
     if (link.kind === Core.LINK_KIND.library) {
       const code = link.code;
       window.history.replaceState(null, '', pageUrl());
@@ -11690,7 +11857,7 @@
     }
 
     if (isLibraryLink || isCollabLink) {
-      await handleHashLink(hash, { startup: true, storedCollab });
+      await handleHashLink(hash, { storedCollab });
       return;
     }
 
@@ -11710,18 +11877,34 @@
     }
 
     if (appMode === 'library') refreshCachedLibrary().catch(() => {});
+    // A snapshot destination can be an account-remembered
+    // library that is not cached in this browser yet, so
+    // account sync finishes before the destination is chosen.
+    const identityRestored = isSnapshotLink && identitySession
+      ? await restoreIdentitySession().catch(() => false)
+      : false;
     try {
-      await handleHashLink(hash, { startup: true });
+      await handleHashLink(hash);
     } finally {
       elements.startupLoading.hidden = true;
     }
     processPendingTabSync();
-    restoreIdentitySession().catch(() => {});
+    if (!identityRestored) restoreIdentitySession().catch(() => {});
   }
 
   window.addEventListener('hashchange', () => {
     if (!storageReady) return; // startup reads the address
-    handleHashLink(window.location.hash);
+    const hash = window.location.hash;
+    const link = Core.classifyLink(hash, { hashOnly: true });
+    if (link.kind === Core.LINK_KIND.unknown) return;
+    // A pasted link reloads genuinely with the fragment in
+    // place, and startup opens it. Unsaved work gates the
+    // reload with the browser's own beforeunload prompt —
+    // Leave reloads and opens the link, Stay keeps this
+    // page and cancels the opening (the fragment is
+    // cleared when the user is back).
+    hashReloadHash = hash;
+    window.location.reload();
   });
   document.addEventListener('close', () => {
     window.setTimeout(processPendingTabSync, 0);
@@ -11787,6 +11970,19 @@
     }
   }
   function queueStayDialog() {
+    if (hashReloadHash) {
+      // The page survived the reload attempt, so the user
+      // chose Stay at the browser's prompt: cancel opening
+      // the pasted link and clear its fragment.
+      window.setTimeout(() => {
+        if (!hashReloadHash) return;
+        const hash = hashReloadHash;
+        hashReloadHash = null;
+        if (window.location.hash === hash) {
+          window.history.replaceState(null, '', pageUrl());
+        }
+      }, 0);
+    }
     if (!stayDialogPending) return;
     // Let the browser's prompt finish resolving first.
     window.setTimeout(showStayDialog, 0);
@@ -11813,7 +12009,10 @@
       && !dirtyAnywhere && !createdSessionOnly) return;
     event.preventDefault();
     event.returnValue = '';
-    stayDialogPending = true;
+    // A hash-link reload already asked its question through
+    // this prompt; Stay cancels the link, with no second
+    // Still here? dialog on top of that choice.
+    if (!hashReloadHash) stayDialogPending = true;
   });
 
   if (window.desktopApp) {
