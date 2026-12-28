@@ -12,6 +12,8 @@
   const COLLAB_SESSION_KEY = 'orchestra-seating-chart:collab-session';
   const SHARED_CACHE_KEY = 'orchestra-seating-chart:shared-with-me';
   const TAB_SELECTION_KEY = 'orchestra-seating-chart:tab-selection';
+  const CREATED_LIBRARIES_KEY =
+    'orchestra-seating-chart:created-libraries';
   // Deleted-library tombstones kept per storage file: enough
   // that a stale tab learns of a deletion, bounded so the
   // cache file cannot grow with every library ever deleted.
@@ -448,6 +450,43 @@
     tabSelectionText = null;
     try { window.sessionStorage.removeItem(TAB_SELECTION_KEY); }
     catch { /* ignore */ }
+  }
+  // Libraries created in this tab, by code. A created
+  // library that is not remembered in this browser may have
+  // its magic link nowhere else, so closing the tab warns
+  // about it even when nothing is unsaved; a library opened
+  // from its link needs no such warning, because the link is
+  // already in the user's hands. Session storage keeps the
+  // provenance across a reload of this tab, which restores
+  // the session-only library too, and ends it with the tab.
+  // It is not part of the library record, so no other tab
+  // opening the same library inherits it.
+  const createdLibraryCodes = new Set();
+  try {
+    const parsed = JSON.parse(
+      window.sessionStorage.getItem(CREATED_LIBRARIES_KEY));
+    if (Array.isArray(parsed)) {
+      for (const code of parsed) {
+        if (parseLibraryCode(code)) createdLibraryCodes.add(code);
+      }
+    }
+  } catch { /* no stored provenance: nothing created here */ }
+  function writeCreatedLibraryCodes() {
+    try {
+      if (createdLibraryCodes.size) {
+        window.sessionStorage.setItem(CREATED_LIBRARIES_KEY,
+          JSON.stringify([...createdLibraryCodes]));
+      } else {
+        window.sessionStorage.removeItem(CREATED_LIBRARIES_KEY);
+      }
+    } catch { /* provenance just will not survive reload */ }
+  }
+  function noteCreatedLibrary(code) {
+    createdLibraryCodes.add(code);
+    writeCreatedLibraryCodes();
+  }
+  function forgetCreatedLibrary(code) {
+    if (createdLibraryCodes.delete(code)) writeCreatedLibraryCodes();
   }
   let manageLibraryCode = null; // library Edit library… acts on
   let shareLibraryCode = null; // library Share… acts on
@@ -1409,7 +1448,12 @@
   function redo() { travelHistory('redo', 'Redone.'); }
 
   const TOAST_MS = 5000;
-  function showToast(message, meta = null) {
+  // A toast raised while a modal dialog is open would sit
+  // behind it and expire unseen, so it queues instead: its
+  // display time starts only once no dialog is open, and
+  // queued toasts show in the order they were raised.
+  const toastQueue = [];
+  function displayToast(message, meta) {
     toastMeta = meta;
     elements.toast.textContent = message;
     elements.toast.classList.add('visible');
@@ -1417,8 +1461,37 @@
     toastTimer = window.setTimeout(() => {
       elements.toast.classList.remove('visible');
       toastMeta = null;
+      toastTimer = null;
+      flushToastQueue();
     }, TOAST_MS);
   }
+  function flushToastQueue() {
+    if (toastTimer || !toastQueue.length) return;
+    if (document.querySelector('dialog[open]')) return;
+    const next = toastQueue.shift();
+    displayToast(next.message, next.meta);
+  }
+  function showToast(message, meta = null) {
+    if (document.querySelector('dialog[open]')) {
+      // A queued toast the same as the one before it, or a
+      // remember toast superseding an earlier one for the
+      // same library, replaces it in place rather than
+      // replaying stale news after the dialog closes.
+      const last = toastQueue[toastQueue.length - 1];
+      if (last && last.message === message) return;
+      const stale = meta && meta.rememberCode
+        ? toastQueue.findIndex((entry) => entry.meta
+          && entry.meta.rememberCode === meta.rememberCode)
+        : -1;
+      if (stale >= 0) toastQueue[stale] = { message, meta };
+      else toastQueue.push({ message, meta });
+      return;
+    }
+    displayToast(message, meta);
+  }
+  document.addEventListener('close', () => {
+    window.setTimeout(flushToastQueue, 0);
+  }, true);
 
   function ensureSlot(chart, rowIndex, columnIndex) {
     const key = Core.slotKey(rowIndex, columnIndex);
@@ -1813,6 +1886,16 @@
           ? elements.sharedLibraryArea : elements.libraryList)
           .querySelector('.library-remember-checkbox');
         if (box) box.focus();
+        // Unchecking a library opens its warning instead of
+        // the toast: the magic link is the thing to act on,
+        // and the warning already says what the toast would.
+        // Checking, and unchecking Shared with me (whose
+        // sharing links are already in the user's hands),
+        // keep the toast.
+        if (!remember.checked && collection.onUnremember) {
+          collection.onUnremember();
+          return;
+        }
         showToast(remember.checked
           ? `“${collection.name}” will be remembered in this browser.`
           : `“${collection.name}” will not be remembered in this browser.`,
@@ -1918,6 +2001,10 @@
         if (library && item.code === library.code) library.keep = keep;
         writeLibraryCache();
       },
+      onUnremember: () => openNotRememberedDialog({
+        name: item.payload.name || 'My charts',
+        link: libraryLink(item.code)
+      }),
       actions: [
         {
           label: '✎ Edit…',
@@ -8753,6 +8840,7 @@
     const wasActive = appMode === 'library' && library
       && library.code === record.code;
     libraries.delete(record.code);
+    forgetCreatedLibrary(record.code);
     noteCacheDeletion(record.code, record.keep, reason);
     if (browsedLibraryCode === record.code) {
       browsedLibraryCode = null;
@@ -8947,6 +9035,7 @@
       throw error;
     }
     if (deadCode) { libraries.delete(deadCode); cacheTombstones.add(deadCode); }
+    noteCreatedLibrary(code);
     collabSession = null;
     clearCollabSession();
     clearGuestStorage();
@@ -10552,10 +10641,19 @@
     const sharedDirty = [...sharedEntries.values()]
       .filter(sharedEntryDirty)
       .map((entry) => entry.title || 'Untitled chart');
-    const shared = sharedEntries.size ? [{
+    // A shared chart open before any library exists is held
+    // outside the collection; it still belongs in every
+    // unsaved-changes list.
+    if (appMode === 'collab' && collabSession
+      && collabSession.pendingShared
+      && !sharedEntries.has(collabSession.id) && isDirty()) {
+      sharedDirty.push(activeChart().title || 'Untitled chart');
+    }
+    const shared = (sharedEntries.size || sharedDirty.length) ? [{
       code: SHARED_BROWSED,
       name: 'Shared with me',
       link: null,
+      keep: sharedKeep,
       dirty: sharedDirty.length > 0,
       dirtyCharts: sharedDirty
     }] : [];
@@ -10567,6 +10665,9 @@
         code: record.code,
         name: record.payload.name || 'My charts',
         link: libraryLink(record.code),
+        keep: record.keep,
+        created: createdLibraryCodes.has(record.code),
+        dead: Boolean(record.dead),
         dirty: dirtyCharts.length > 0,
         dirtyCharts
       };
@@ -10611,6 +10712,9 @@
     elements.unsavedSignOutSaveButton.disabled = signOutBusy;
     elements.unsavedSignOutAnywayButton.disabled = signOutBusy;
     elements.unsavedSignOutCancelButton.disabled = signOutBusy;
+    elements.libraryStaySaveButton.disabled = signOutBusy;
+    elements.libraryStayKeepButton.disabled = signOutBusy;
+    elements.libraryStayCloseButton.disabled = signOutBusy;
   }
   function openSignOutDialog() {
     if (!identityUser) return;
@@ -10663,12 +10767,42 @@
     const originSharedId = appMode === 'collab' && collabSession
       && sharedEntries.has(collabSession.id) ? collabSession.id : null;
     const originChartId = state.activeChartId;
+    // A pending shared chart has no collection entry for the
+    // loops below to save or restore, so its screen state is
+    // captured here and put back at the end.
+    const pendingCollab = appMode === 'collab' && collabSession
+      && collabSession.pendingShared
+      && !sharedEntries.has(collabSession.id) ? {
+        id: collabSession.id, key: collabSession.key,
+        chart: clone(activeChart()),
+        saved: savedCharts.get(state.activeChartId) || null,
+        baseUpdatedAt: collabSession.baseUpdatedAt,
+        dead: collabSession.dead, history: historyStacks
+      } : null;
     signOutBusy = true;
     showUnsavedSignOutError('');
     updateSignOutState();
     let failure = null;
     try {
-      for (const record of [...libraries.values()]) {
+      if (pendingCollab && !onlyCode && isDirty()) {
+        lastSaveError = null;
+        const done = await saveCollabChart(
+          { quiet: true, noConflictPrompt: true });
+        if (!done || isDirty()) {
+          const title = activeChart().title || 'Untitled chart';
+          failure = lastSaveError && lastSaveError.status === 409
+            ? `There's a newer online version of “${title}”, so it was not saved. Cancel and save it from the toolbar to choose which version wins.`
+            : pendingCollab.dead
+              ? `“${title}” can no longer be saved because its sharing link no longer works.`
+              : `Could not save “${title}”, shared with you. Check your connection; its changes are still unsaved, and so are any after it.`;
+        } else {
+          pendingCollab.chart = clone(activeChart());
+          pendingCollab.saved =
+            savedCharts.get(state.activeChartId) || null;
+          pendingCollab.baseUpdatedAt = collabSession.baseUpdatedAt;
+        }
+      }
+      for (const record of failure ? [] : [...libraries.values()]) {
         if (onlyCode && record.code !== onlyCode) continue;
         syncActiveRecord();
         const current = libraries.get(record.code);
@@ -10733,6 +10867,11 @@
         activateRecord(origin, originChartId, { refreshShared: false });
       } else if (origin && state.charts.some((chart) => chart.id === originChartId)) {
         selectChart(originChartId, { refreshShared: false });
+      }
+      if (pendingCollab
+        && !(appMode === 'collab' && collabSession
+          && collabSession.id === pendingCollab.id)) {
+        activateCollabChart({ ...pendingCollab, pendingShared: true });
       }
       signOutBusy = false;
       updateSignOutState();
@@ -11136,6 +11275,118 @@
     file: elements.stayFileButton
   });
 
+  // The library form of the stay dialog: every chart with
+  // unsaved changes, in this library, another library, or
+  // Shared with me, from the same enumeration the sign-out
+  // gate lists, so the two lists cannot disagree. A
+  // session-only library also gets its warning and magic
+  // link, because closing the tab loses the route back in
+  // as well as the unsaved changes. The dialog also opens
+  // with nothing unsaved when a library created in this tab
+  // is not remembered in this browser: the route back in is
+  // the only thing at stake, so that form claims no unsaved
+  // changes and offers no Save.
+  const showLibraryStayError = errorShower(elements.libraryStayError);
+  function sessionWarningBox(entry) {
+    const box = document.createElement('div');
+    box.className = 'stay-session-warning';
+    const warning = document.createElement('p');
+    warning.textContent = "This library isn't remembered in this "
+      + 'browser. Copy its magic link before closing the tab, or '
+      + "you won't be able to open it again.";
+    const label = document.createElement('label');
+    label.textContent = `Magic link for “${entry.name}”:`;
+    const row = document.createElement('div');
+    row.className = 'share-link-row';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.value = entry.link;
+    input.setAttribute('aria-label', `Magic link for ${entry.name}`);
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'copy-button';
+    copy.textContent = 'Copy';
+    copy.addEventListener('click', () => copyLink(input, copy));
+    row.append(input, copy);
+    box.append(warning, label, row);
+    return box;
+  }
+  // Only libraries get a warning box: a sharing link is
+  // already in the user's hands by construction, while a
+  // session-only library's magic link may exist nowhere else.
+  function sessionOnlyEntries(entries) {
+    return entries.filter((entry) =>
+      entry.code !== SHARED_BROWSED && !entry.keep);
+  }
+  function openLibraryStayDialog() {
+    const entries = signOutLibraries();
+    const dirty = entries.filter((entry) => entry.dirty);
+    const sessionOnly = sessionOnlyEntries(entries);
+    const createdSessionOnly = sessionOnly.filter(
+      (entry) => entry.created && !entry.dead);
+    if (!dirty.length && !createdSessionOnly.length) return false;
+    // The clean form has no intro: the warning box carries
+    // the whole message, link included.
+    elements.libraryStayIntro.hidden = !dirty.length;
+    elements.libraryStayIntro.textContent = dirty.length
+      ? 'You tried to close this tab with unsaved changes. '
+        + 'Closing it will lose the unsaved changes to:'
+      : '';
+    elements.libraryStayList.hidden = !dirty.length;
+    elements.libraryStaySaveButton.hidden = !dirty.length;
+    elements.libraryStayList.replaceChildren(
+      ...dirty.flatMap((entry) => entry.dirtyCharts.map((title) => {
+        const item = document.createElement('li');
+        const strong = document.createElement('strong');
+        strong.textContent = title;
+        item.append(strong, entry.code === SHARED_BROWSED
+          ? ', shared with you' : ` in ${entry.name}`);
+        return item;
+      })));
+    elements.libraryStaySessionWarnings.replaceChildren(
+      ...sessionOnly.map(sessionWarningBox));
+    showLibraryStayError('');
+    updateSignOutState();
+    openDialog(elements.libraryStayDialog);
+    elements.libraryStayKeepButton.focus();
+    return true;
+  }
+  elements.libraryStaySaveButton.addEventListener('click', async () => {
+    if (signOutBusy) return;
+    const failure = await signOutSaveAll();
+    if (failure) {
+      // Stay in the dialog, list refreshed to what is left.
+      openLibraryStayDialog();
+      showLibraryStayError(failure);
+      return;
+    }
+    closeDialog(elements.libraryStayDialog);
+    showToast('Changes saved.');
+  });
+  defineDialog(elements.libraryStayDialog, {
+    closeButtons: [elements.libraryStayCloseButton,
+      elements.libraryStayKeepButton],
+    busyWhen: () => signOutBusy,
+    escape: 'busy-guard'
+  });
+
+  // Unchecking Remember in browser in the switcher warns at
+  // the moment of the choice, with the same warning box the
+  // stay dialog uses, over the still-open switcher.
+  function openNotRememberedDialog(entry) {
+    elements.notRememberedWarning.replaceChildren(
+      sessionWarningBox(entry));
+    openDialog(elements.notRememberedDialog);
+    elements.notRememberedDoneButton.focus();
+  }
+  defineDialog(elements.notRememberedDialog, {
+    closeButtons: [elements.notRememberedCloseButton,
+      elements.notRememberedDoneButton]
+  });
+
   // ---- Startup ----
   async function refreshCachedLibrary() {
     // Capture the library: the fetch may resolve after the
@@ -11510,24 +11761,59 @@
     }
   });
 
-  const STAY_DIALOG_DELAY_MS = 800;
+  // beforeunload cannot show custom buttons, so the stay
+  // dialog waits until the page demonstrably has the user
+  // back: focus or visibility returning, or the next
+  // interaction. A fixed delay guesses at how long the
+  // browser's own prompt stays up, and browsers disagree.
+  let stayDialogPending = false;
+  function showStayDialog() {
+    if (!stayDialogPending) return;
+    if (document.visibilityState === 'hidden'
+      || !document.hasFocus()) return;
+    if (document.querySelector('dialog[open]')) return;
+    stayDialogPending = false;
+    if (appMode === 'guest' && anyDirty()) {
+      // Session-only warnings ride along: the guest routes
+      // preserve this chart, and the boxes preserve the
+      // routes back into everything else open in this tab.
+      elements.staySessionWarnings.replaceChildren(
+        ...sessionOnlyEntries(signOutLibraries())
+          .map(sessionWarningBox));
+      openDialog(elements.stayDialog);
+      elements.stayKeepButton.focus();
+    } else {
+      openLibraryStayDialog();
+    }
+  }
+  function queueStayDialog() {
+    if (!stayDialogPending) return;
+    // Let the browser's prompt finish resolving first.
+    window.setTimeout(showStayDialog, 0);
+  }
+  window.addEventListener('focus', queueStayDialog);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') queueStayDialog();
+  });
+  window.addEventListener('pointerdown', queueStayDialog, true);
+  window.addEventListener('keydown', queueStayDialog, true);
   window.addEventListener('beforeunload', (event) => {
-    syncActiveRecord();
-    const sessionDirty = [...libraries.values()]
-      .some((record) => !record.keep && recordDirty(record))
-      || (!sharedKeep && sharedCollectionDirty());
-    if (!anyDirty() && !sessionDirty) return;
+    syncActiveState();
+    const entries = signOutLibraries();
+    const dirtyAnywhere = entries.some((entry) => entry.dirty);
+    // A clean library created in this tab and not remembered
+    // in this browser prompts too, even though the browser's
+    // own leave warning speaks of unsaved changes: staying
+    // is the only chance to hand over the magic link. A
+    // clean session-only library opened from its link does
+    // not prompt, because that link is already in hand.
+    const createdSessionOnly = entries.some((entry) =>
+      entry.created && !entry.keep && !entry.dead);
+    if (!(appMode === 'guest' && anyDirty())
+      && !dirtyAnywhere && !createdSessionOnly) return;
     event.preventDefault();
     event.returnValue = '';
-    if (appMode === 'guest') {
-      // beforeunload cannot show custom buttons; if this timer
-      // fires, the user stayed, so offer to save then.
-      window.setTimeout(() => {
-        if (appMode === 'guest' && anyDirty()) {
-          openDialog(elements.stayDialog);
-        }
-      }, STAY_DIALOG_DELAY_MS);
-    }
+    stayDialogPending = true;
   });
 
   if (window.desktopApp) {

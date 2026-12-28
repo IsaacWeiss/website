@@ -592,6 +592,34 @@
       <button id="stay-file-button" type="button">Save as data file…</button>
       <button id="stay-keep-button" type="button">Keep editing</button>
     </div>
+    <div id="stay-session-warnings"></div>
+  </dialog>
+
+  <dialog id="library-stay-dialog" class="confirm-dialog panel-dialog" aria-labelledby="library-stay-title">
+    <button class="dialog-close" id="library-stay-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="library-stay-title">Still here?</h2>
+    <p class="mode-instructions" id="library-stay-intro">
+      You tried to close this tab with unsaved changes. Closing it
+      will lose the unsaved changes to:
+    </p>
+    <ul id="library-stay-list" class="unsaved-chart-list"></ul>
+    <div id="library-stay-session-warnings"></div>
+    <p id="library-stay-error" class="inline-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
+      <button id="library-stay-keep-button" type="button">Keep editing</button>
+      <button id="library-stay-save-button" type="button">Save changes</button>
+    </div>
+  </dialog>
+
+  <dialog id="not-remembered-dialog" class="confirm-dialog panel-dialog" aria-labelledby="not-remembered-title">
+    <button class="dialog-close" id="not-remembered-close-button" type="button" aria-label="Close">×</button>
+    <h2 id="not-remembered-title">Not remembered in this browser</h2>
+    <div id="not-remembered-warning"></div>
+    <div class="dialog-actions">
+      <span class="dialog-spacer"></span>
+      <button id="not-remembered-done-button" type="button">Done</button>
+    </div>
   </dialog>
 
   <script src="core.js"></script>
