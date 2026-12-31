@@ -29,22 +29,34 @@
 // Writes additionally require a same-origin Origin header, since
 // the cookie alone would otherwise let another site spend it.
 import { getStore } from '@netlify/blobs';
-import { categoryFor, json, rateLimited } from './lib/shared.mjs';
+import {
+  COLLAB_ID_PATTERN, COLLAB_KEY_PATTERN, LIBRARY_CODE_PATTERN,
+  byteLength, categoryFor, deleteVerified, json, rateLimited,
+  readJsonBody, seatingStore, setVerified, sha256Hex
+} from './lib/shared.mjs';
 
-const MAX_LIBRARIES = 100;
-const MAX_SHARED = 100;
-const MAX_BODY = 128_000;
-// A library code is 32 random bytes, base64url: 43 characters.
-const CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-const SHARED_ID_PATTERN = /^[A-Za-z0-9]{10}$/;
-const SHARED_KEY_PATTERN = /^[A-Za-z0-9_-]{22}$/;
-
-async function sha256Hex(text) {
-  const digest = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  );
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
+// The stored remembering payload's byte size is the sole
+// capacity bound: entry counts are not capped, because an
+// entry's size varies with its name or title and a count
+// would refuse people well before any real limit. The
+// request transport allowance is larger so a merge whose
+// inputs overlap, or whose removal tombstones can be
+// pruned to fit, can still be received and fitted. What is
+// stored never exceeds MAX_REMEMBERED_BYTES, except that a
+// removal-only write against an already-oversized legacy
+// payload may store a smaller-but-still-oversized result,
+// so removals always make progress back toward the bound
+// instead of being refused for the size they are fixing.
+const MAX_REMEMBERED_BYTES = 128_000;
+const MAX_REQUEST_BYTES = 4 * MAX_REMEMBERED_BYTES;
+const CODE_PATTERN = LIBRARY_CODE_PATTERN;
+const SHARED_ID_PATTERN = COLLAB_ID_PATTERN;
+const SHARED_KEY_PATTERN = COLLAB_KEY_PATTERN;
+// Mirrors Core.LIMITS in the client: a remembered shared
+// chart's title is the chart title, so it keeps the chart
+// title limit; a library name has its own shorter limit.
+const MAX_TITLE_LENGTH = 500;
+const MAX_LIBRARY_NAME_LENGTH = 200;
 
 function cookieValue(request, name) {
   const header = request.headers.get('cookie') || '';
@@ -121,18 +133,26 @@ function cleanLibraries(value) {
   return cleanList(value, (entry) => entry.code, (entry) =>
     CODE_PATTERN.test(entry.code || '') ? {
       code: entry.code,
-      name: String(entry.name || 'My charts').slice(0, 200),
+      name: String(entry.name || 'My charts')
+        .slice(0, MAX_LIBRARY_NAME_LENGTH),
       updatedAt: new Date().toISOString()
     } : null);
 }
 function normalizeShared(entry, fallbackTime) {
   if (!SHARED_ID_PATTERN.test(entry.id || '')
     || !SHARED_KEY_PATTERN.test(entry.key || '')) return null;
-  const removedAt = cleanTimestamp(entry.removedAt);
+  // A removal marker with an unreadable timestamp is still
+  // a removal: keep it as a tombstone dated at the epoch,
+  // so it holds against resurrection and prunes first under
+  // storage pressure, instead of reviving as a live entry.
+  const removedAt = entry.removedAt
+    ? cleanTimestamp(entry.removedAt) || new Date(0).toISOString()
+    : null;
   return {
     id: entry.id,
     key: entry.key,
-    title: String(entry.title || 'Untitled chart').slice(0, 200),
+    title: String(entry.title || 'Untitled chart')
+      .slice(0, MAX_TITLE_LENGTH),
     updatedAt: cleanTimestamp(entry.updatedAt) || fallbackTime,
     ...(removedAt ? { removedAt } : {})
   };
@@ -156,8 +176,68 @@ function sharedStateTime(entry) {
   return [entry.updatedAt, entry.removedAt].filter(Boolean).sort().pop() || '';
 }
 
+// Fit the remembering payload inside its byte bound. The
+// only entries ever dropped to fit are shared-removal
+// tombstones, oldest first, and only under size pressure:
+// live libraries and live shared charts are never pruned,
+// so an over-capacity write that adds or renames entries is
+// refused whole instead of silently losing remembered
+// links. A removal-only write is the one exception: when
+// even pruning every tombstone leaves a legacy payload over
+// the bound, the smaller result is stored anyway, because
+// refusing it would trap the user over capacity with no
+// removal able to make progress. A pruned tombstone can no
+// longer stop a very stale device from resurrecting that
+// entry; pruning only when size demands it, oldest first,
+// keeps that window as large as the bound allows. Returns
+// the value to store, or null when the write cannot fit
+// and is not a shrinking removal.
+function fitRemembering(libraries, shared, updatedAt,
+  { existingBytes = 0, removalOnly = false } = {}) {
+  const value = { version: 1, updatedAt, libraries, shared };
+  const size = byteLength(JSON.stringify(value));
+  if (size <= MAX_REMEMBERED_BYTES) return value;
+  const tombstoneAge = (entry) => {
+    const time = Date.parse(entry.removedAt);
+    return Number.isNaN(time) ? 0 : time;
+  };
+  const tombstones = shared
+    .filter((entry) => entry.removedAt)
+    .sort((a, b) => tombstoneAge(a) - tombstoneAge(b)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const pruned = new Set();
+  let prunedBytes = 0;
+  for (const tombstone of tombstones) {
+    pruned.add(tombstone.id);
+    prunedBytes += byteLength(JSON.stringify(tombstone));
+    // Removing entries also removes their separating
+    // commas: one per entry while any entry remains, one
+    // fewer when the list empties. That makes the fitted
+    // size exact, so no tombstone is pruned past the need.
+    const remaining = shared.length - pruned.size;
+    const fittedSize = size - prunedBytes
+      - (remaining > 0 ? pruned.size : pruned.size - 1);
+    if (fittedSize <= MAX_REMEMBERED_BYTES) {
+      return {
+        version: 1, updatedAt, libraries,
+        shared: shared.filter((entry) => !pruned.has(entry.id))
+      };
+    }
+  }
+  if (removalOnly) {
+    const candidate = {
+      version: 1, updatedAt, libraries,
+      shared: shared.filter((entry) => !entry.removedAt)
+    };
+    if (byteLength(JSON.stringify(candidate)) <= existingBytes) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export default async (request, context) => {
-  const limited = rateLimited(request, context, categoryFor(request.method));
+  const limited = rateLimited(request, context, categoryFor(request.method, 'write'));
   if (limited) return limited;
   if (!['GET', 'POST', 'DELETE'].includes(request.method)) {
     return json({ error: 'method not allowed' }, 405);
@@ -171,7 +251,7 @@ export default async (request, context) => {
   const user = await verifiedUser(request);
   if (!user) return json({ error: 'sign in required' }, 401);
 
-  const store = getStore({ name: 'seating-chart-store', consistency: 'strong' });
+  const store = seatingStore(getStore);
   const key = `account/${await sha256Hex(user.id)}`;
   const existing = await store.get(key, { type: 'json' });
   let libraries = existing && Array.isArray(existing.libraries)
@@ -183,10 +263,17 @@ export default async (request, context) => {
     return json({ user, libraries, shared });
   }
 
-  const text = await request.text();
-  if (text.length > MAX_BODY) return json({ error: 'too large' }, 413);
-  let body;
-  try { body = JSON.parse(text); } catch { return json({ error: 'bad json' }, 400); }
+  const { body, response } = await readJsonBody(request, {
+    limit: MAX_REQUEST_BYTES, measure: 'bytes',
+    tooLargeError: 'remembering storage full'
+  });
+  if (response) return response;
+  const existingBytes = byteLength(JSON.stringify({
+    version: 1,
+    updatedAt: (existing && existing.updatedAt) || '',
+    libraries, shared
+  }));
+  let removalOnly = false;
 
   if (request.method === 'POST') {
     // Merge, never replace: two devices signing in must not
@@ -197,18 +284,15 @@ export default async (request, context) => {
     if (!incoming) return json({ error: 'bad libraries' }, 400);
     libraries = mergeByKey(
       libraries, incoming, (entry) => entry.code, () => true);
-    if (libraries.length > MAX_LIBRARIES) {
-      return json({ error: 'too many libraries' }, 413);
-    }
     const incomingShared = body && body.shared === undefined
       ? [] : cleanShared(body && body.shared);
     if (!incomingShared) return json({ error: 'bad shared' }, 400);
+    removalOnly = incoming.length === 0
+      && incomingShared.length > 0
+      && incomingShared.every((entry) => entry.removedAt);
     shared = mergeByKey(shared, incomingShared, (entry) => entry.id,
       (entry, current) =>
         sharedStateTime(entry) >= sharedStateTime(current));
-    if (shared.length > MAX_SHARED) {
-      return json({ error: 'too many shared charts' }, 413);
-    }
   } else if (body && body.account === true) {
     // Delete the account: the remembering blob first, then the
     // Identity user record itself. The libraries themselves
@@ -217,8 +301,7 @@ export default async (request, context) => {
     // delete fails, say so plainly — the remembering is gone
     // but the account still exists, and a retry only has the
     // Identity step left to do.
-    await store.delete(key);
-    if (await store.get(key, { type: 'json' })) {
+    if (!await deleteVerified(store, key)) {
       return json({ error: 'could not store', rememberingDeleted: false }, 503);
     }
     try {
@@ -245,6 +328,7 @@ export default async (request, context) => {
       || sharedIds.some((id) => !SHARED_ID_PATTERN.test(id || ''))) {
       return json({ error: 'bad shared ids' }, 400);
     }
+    removalOnly = codes.length > 0 || sharedIds.length > 0;
     const remove = new Set(codes);
     libraries = libraries.filter((entry) => !remove.has(entry.code));
     if (sharedIds.length) {
@@ -255,15 +339,28 @@ export default async (request, context) => {
     }
   }
 
+  // Fit before writing: an over-capacity payload is refused
+  // with the stored remembering exactly as it was, unless
+  // the write only removes entries and shrinks it.
+  const value = fitRemembering(
+    libraries, shared, new Date().toISOString(),
+    { existingBytes, removalOnly });
+  if (!value) {
+    return json({ error: 'remembering storage full' }, 413);
+  }
+  libraries = value.libraries;
+  shared = value.shared;
   // Verify the write landed, like seating-store: the client
   // tells the user Google remembers these links on a 200.
-  const value = { version: 1, updatedAt: new Date().toISOString(), libraries, shared };
-  const result = await store.setJSON(key, value);
-  if (!(result && typeof result.modified === 'boolean' ? result.modified
-    : await store.get(key, { type: 'json' }).then(
-      (stored) => Boolean(stored
-        && JSON.stringify(stored.libraries) === JSON.stringify(value.libraries)
-        && JSON.stringify(storedShared(stored.shared)) === JSON.stringify(value.shared))))) {
+  // The read-back comparison normalizes the stored shared
+  // list the same way a later read does, so a stored entry
+  // the reader would repair still counts as the value sent.
+  if (!await setVerified(store, key, value, {
+    matches: (stored, sent) =>
+      JSON.stringify(stored.libraries) === JSON.stringify(sent.libraries)
+      && JSON.stringify(storedShared(stored.shared))
+        === JSON.stringify(sent.shared)
+  })) {
     return json({ error: 'could not store' }, 503);
   }
   return json({ user, libraries, shared });
