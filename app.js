@@ -914,16 +914,9 @@
   function updateSaveUi() {
     const dirty = isDirty();
     elements.saveButton.disabled = !dirty;
+    elements.saveButton.textContent = dirty ? 'Save…' : '✓ Saved';
     elements.discardButton.disabled = !dirty;
-    // Library/collaborator status covers this chart only: a
-    // red dot beside black unbolded text. The library name
-    // button counts every unsaved chart, this one included.
-    // A guest's warning is the banner under the strip,
-    // rendered with the other banners.
     const guest = appMode === 'guest';
-    elements.saveStatusText.textContent =
-      !guest && dirty ? 'Unsaved changes' : '';
-    elements.saveStatusDot.hidden = guest || !dirty;
     const unsavedCount = totalUnsavedCount();
     elements.libraryUnsavedNote.textContent =
       `${unsavedCount} unsaved`;

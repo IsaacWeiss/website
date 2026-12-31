@@ -70,6 +70,8 @@
   --card-padding: 6px;
   --rail-width: 42px;
   --control-height: 24px;
+  --strip-button-font-size: 13px;
+  --strip-button-padding-x: 8px;
   --checkbox-size: 13px;
   --dialog-width: 440px;
   --dialog-wide-width: 520px;
@@ -147,25 +149,22 @@ textarea { resize: vertical; line-height: 1.45; }
 .controls-slot.guest-slot .slot-save-row,
 .controls-slot.empty-slot .slot-save-row { display: none; }
 .controls-slot.guest-slot .slot-row { flex: 1; }
-.controls-slot.guest-slot .slot-status { display: none; }
 .slot-row { display: flex; align-items: center; gap: 6px; min-height: var(--control-height); }
-/* The status area reserves room for the red dot and
-   "Unsaved changes" whether or not they are showing, so
-   the slot (and its Save/Revert buttons) does not change
-   width when a chart goes dirty. The text is black and
-   unbolded; the dot alone carries the red. */
-.slot-status {
-  flex: 1; min-width: calc(15ch + 14px); align-self: center;
-  font-size: 16px; line-height: 1.15; white-space: nowrap;
+/* Undo, Redo, Revert, and Save share one size. The width
+   fits the widest slot label at the strip buttons' font
+   size and horizontal padding, so the four buttons keep
+   the Export card's padding rhythm at every strip step. */
+.controls-slot .slot-row button {
+  flex: none;
+  width: calc(7ch + var(--strip-button-padding-x) * 2 + 2px);
+  height: var(--control-height);
+  padding: 2px var(--strip-button-padding-x);
+  font-size: var(--strip-button-font-size);
+  line-height: 1.15; white-space: nowrap; overflow: hidden;
 }
-#save-status {
-  display: inline-flex; align-items: center; gap: 6px;
-  color: var(--ink); font-weight: 400; white-space: nowrap;
-}
-.slot-save-row button { flex: 1 1 0; min-width: 0; height: var(--control-height); white-space: nowrap; overflow: hidden; }
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: var(--control-height); padding: 0; border-radius: 3px;
+  border-radius: 3px;
 }
 .icon-button svg { width: 16px; height: 16px; }
 .icon-button:disabled { opacity: 0.38; }
@@ -326,7 +325,9 @@ textarea { resize: vertical; line-height: 1.45; }
 }
 .sign-out-actions button { min-width: 0; white-space: nowrap; }
 .strip-buttons button {
-  margin: 0; padding: 2px 8px; min-width: 0; overflow: hidden;
+  margin: 0; padding: 2px var(--strip-button-padding-x);
+  min-width: 0; overflow: hidden;
+  font-size: var(--strip-button-font-size);
   text-align: center; white-space: nowrap; line-height: 1.15;
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
@@ -335,7 +336,7 @@ textarea { resize: vertical; line-height: 1.45; }
    steps query the main column, so the font is a function of
    the strip's own room at every viewport and sidebar state. */
 @container main (max-width: 1000px) {
-  .top-strip .strip-buttons button { font-size: 12px; padding: 2px 4px; }
+  .top-strip { --strip-button-font-size: 12px; --strip-button-padding-x: 4px; }
   /* Equal Export columns need twice the longest label;
      below this column width that room comes out of the
      guest note and slot instead, so Export takes a
@@ -348,16 +349,15 @@ textarea { resize: vertical; line-height: 1.45; }
   }
 }
 @container main (max-width: 932px) {
-  .top-strip .strip-buttons button { font-size: 11.5px; }
+  .top-strip { --strip-button-font-size: 11.5px; }
 }
 @container main (max-width: 872px) {
-  .top-strip .strip-buttons button { font-size: 11px; }
+  .top-strip { --strip-button-font-size: 11px; }
 }
 @container main (max-width: 842px) {
   /* The share-nodes icon is decoration; dropping it buys label
      room. The people icon stays: it carries the shared state. */
   .top-strip .strip-buttons .share-icon { display: none; }
-  .slot-save-row button { padding: 1px 2px; }
 }
 .strip-icon { width: 14px; height: 14px; flex: none; }
 /* The name truncates first; the unsaved count never does. */
@@ -695,7 +695,7 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 /* The current library or chart carries a left border,
    distinct from the selected (browsed) background. An inset
    shadow draws it without shifting the row's contents. */
-.chart-file.current { box-shadow: inset 3px 0 0 var(--ink); }
+.chart-file.current { box-shadow: inset 3px 0 0 var(--focus-ring); }
 .chart-file.selected:hover:not(:disabled) { background: var(--selected-hover-bg); }
 .chart-file:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .chart-file-icon {
@@ -707,7 +707,12 @@ div.chart-file { cursor: pointer; box-sizing: border-box; }
 .chart-file.selected .chart-file-icon { border-color: var(--chart-file-icon-selected-border); }
 .chart-file-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .shared-live-box {
-  flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+  flex: none; margin-left: auto; display: inline-flex; align-items: center;
+  justify-content: center; gap: 4px;
+  /* One width for Share access…, Shared access…, and
+     Sharing link…: the widest label plus icon, gap,
+     padding, and borders. */
+  min-width: calc(14ch + 32px);
   padding: 1px 6px; border: 1px solid var(--shared-border); background: var(--shared-bg); color: var(--ink);
   font-family: var(--font-sans); font-size: 12px;
   white-space: nowrap; cursor: pointer;
